@@ -26,7 +26,7 @@ test.describe("首屏与评分", () => {
     // 评分面板空态
     await expect(page.getByTestId("score-empty")).toBeVisible();
     // 顶栏入口齐全
-    for (const label of ["批量", "词库", "历史", "模型设置"]) {
+    for (const label of ["批量", "词库", "风格", "历史", "模型设置"]) {
       await expect(page.getByRole("link", { name: label, exact: true })).toBeVisible();
     }
   });
@@ -129,6 +129,7 @@ test.describe("其它页面可达", () => {
   for (const [path, expectText] of [
     ["/settings", /模型/],
     ["/lexicon", /词库/],
+    ["/styles", /风格/],
     ["/history", /历史/],
     ["/batch", /批量/],
   ] as const) {

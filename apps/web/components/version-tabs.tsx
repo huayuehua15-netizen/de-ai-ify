@@ -30,9 +30,17 @@ export interface VersionTabsProps {
   activeStyle: string | null;
   onSelect: (style: string) => void;
   onAdopt: (version: RewriteVersion) => void;
+  /** style id → 展示名；自定义风格 id 是 32 位 hex，必须靠映射才能读 */
+  labels?: Record<string, string>;
 }
 
-export function VersionTabs({ versions, activeStyle, onSelect, onAdopt }: VersionTabsProps) {
+export function VersionTabs({
+  versions,
+  activeStyle,
+  onSelect,
+  onAdopt,
+  labels,
+}: VersionTabsProps) {
   if (versions.length === 0) return null;
 
   return (
@@ -54,7 +62,9 @@ export function VersionTabs({ versions, activeStyle, onSelect, onAdopt }: Versio
               onClick={() => onSelect(v.style)}
               className="flex items-center gap-2 text-left"
             >
-              <span className="font-medium text-zinc-800 dark:text-zinc-200">{v.style}</span>
+              <span className="font-medium text-zinc-800 dark:text-zinc-200">
+                {labels?.[v.style] ?? v.style}
+              </span>
               <span className={`rounded-full px-1.5 py-0.5 text-[11px] ${badge.cls}`}>
                 {v.error ? "出错" : badge.label}
               </span>

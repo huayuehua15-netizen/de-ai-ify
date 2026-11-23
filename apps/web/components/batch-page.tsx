@@ -62,6 +62,8 @@ export function BatchPage() {
 
   const enabledConfigs = useMemo(() => configs.filter((c) => c.enabled), [configs]);
   const activeConfig = enabledConfigs.find((c) => c.id === configId) ?? null;
+  /** 自定义风格 id 是 32 位 hex，展示时映射回名称 */
+  const styleLabel = (id: string) => styles.find((s) => s.id === id)?.name ?? id;
 
   /* —— 初始化：风格 + 供应商；URL 里带 job 就续看 —— */
   useEffect(() => {
@@ -231,6 +233,7 @@ export function BatchPage() {
           expanded={expanded}
           onToggle={toggleExpand}
           onReset={reset}
+          styleLabel={styleLabel}
         />
       ) : (
         <>
@@ -380,9 +383,11 @@ interface JobPanelProps {
   expanded: Set<number>;
   onToggle: (index: number) => void;
   onReset: () => void;
+  /** style id → 展示名（自定义风格 id 是 32 位 hex） */
+  styleLabel: (id: string) => string;
 }
 
-function JobPanel({ job, running, expanded, onToggle, onReset }: JobPanelProps) {
+function JobPanel({ job, running, expanded, onToggle, onReset, styleLabel }: JobPanelProps) {
   const statusText: Record<BatchJobOut["status"], string> = {
     queued: "排队中",
     running: "处理中",
@@ -419,7 +424,7 @@ function JobPanel({ job, running, expanded, onToggle, onReset }: JobPanelProps) 
           />
         </div>
         <p className="mt-2 text-xs text-zinc-400">
-          {pct(job.progress)} · 风格 {job.style} · 模型 {job.model || "默认"}
+          {pct(job.progress)} · 风格 {styleLabel(job.style)} · 模型 {job.model || "默认"}
           {running && " · 每 0.9 秒自动刷新，可离开本页，回来后进度还在"}
         </p>
 

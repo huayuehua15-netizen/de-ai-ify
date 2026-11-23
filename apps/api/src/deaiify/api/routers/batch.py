@@ -16,7 +16,7 @@ from deaiify.api.schemas import (
 from deaiify.config import get_settings
 from deaiify.db.session import get_session
 from deaiify.services import batch as batch_svc
-from deaiify.services.styles import get_style
+from deaiify.services.styles import resolve_style
 
 router = APIRouter()
 
@@ -64,9 +64,15 @@ async def create_batch(
 ) -> BatchJobOut:
     """建任务并立即返回（状态 queued），客户端轮询 GET /batch/{job_id}。"""
     settings = get_settings()
-    for sid in req.styles:
-        if get_style(sid) is None:
-            raise ApiError("invalid_style", f"未知风格 {sid}")
+    if session is None:
+        raise ApiError("storage_unavailable", "批量任务需要可用存储；当前无法建任务", 503)
+    style = await resolve_style(session, req.styles[0])
+    if style is None:
+        raise ApiError(
+            "invalid_style",
+            f"未知风格 {req.styles[0]}（内置：natural/concise/academic/business/social；"
+            "自定义风格见 GET /styles）",
+        )
     if len(req.items) > 50:
         raise ApiError("invalid_batch", "单次批量上限 50 条（docs §6.5）")
     for idx, item in enumerate(req.items):
@@ -76,11 +82,9 @@ async def create_batch(
                 f"第 {idx + 1} 条超过 {settings.max_text_chars} 字上限"
                 f"（可通过 DEAIIFY_MAX_TEXT_CHARS 调整）",
             )
-    if session is None:
-        raise ApiError("storage_unavailable", "批量任务需要可用存储；当前无法建任务", 503)
 
     try:
-        job = await batch_svc.create_job(session, req)
+        job = await batch_svc.create_job(session, req, style)
     except ValueError as exc:
         raise ApiError("invalid_batch", str(exc)) from exc
     rows = await _rows(job.id)

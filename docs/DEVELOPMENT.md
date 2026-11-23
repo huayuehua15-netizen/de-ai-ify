@@ -1,8 +1,9 @@
 # de-ai-ify 开发文档
 
-> **文档版本** v0.4 · **最后更新** 2026-11-23（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布
+> **文档版本** v0.5 · **最后更新** 2026-11-24（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
 > **一句话**：一个可完全自托管的开源工具，用于检测并去除 AI 生成文本的"AI 味"，让 AI 辅助写作更自然、更具体、更像人写的。
 > **修订**
+> - **v0.5（2026-11-24）**：自定义改写风格落地——`rewrite_styles` 表 + `/styles` CRUD + Web `/styles` 页；内置 5 种保持只读（代码内定义）。改写/批量/CLI 均可按 id 使用自定义风格（§6.1、§7.1、§8.1、§10.1）。
 > - **v0.4（2026-11-23）**：按代码实现修正存储/限流/前端类型的描述——Redis 当前只参与健康检查，限流与批量队列都在进程内（§3.2、§3.3、§4.1、§7.5、§12.3、§16 R7）；`packages/api-types` 代码生成未落地，前端类型为手写（§7.1）。补 v0.2.0 发布状态。
 > - **v0.3（2026-11-23）**：把 §15 全部实现注记同步到最新——M2 接入商汤日日新 Token Plan 并补齐真实改写实测（§15 M2）；M3 e2e 扩到四个 spec 共 22 例、假上游与隐私落库检查接进 CI（§13、§14.3、§15 M3）；M4 批量真机端到端实测、措辞改为"10 段文本"（§15 M4）；M5 CI/Docker 全绿实测记录（§15 M5）。并修正若干文档与实现不一致处：e2e 用例数（22，smoke 10 例）、内置风格为 5 种（`custom` 未实现）、供应商预设 10 个（含商汤日日新）、`.pre-commit-config.yaml` 的实际内容（ruff + UTF-8 编码自检 + Conventional Commits，无 prettier）。
 > - **v0.2**：核实存储选型——PostgreSQL/Redis 实为本机 Docker 内**已有镜像**（v0.1 只查了 PATH/服务/端口、未启动 Docker，误判为未安装），改回用户原始设想的 PG+Redis 标准栈；SQLite 降为无 Docker 备选（§2.1、§3.3、§12）。
@@ -464,8 +465,10 @@ class Finding(BaseModel):
 | `business` | 商务简报 | 结论先行 | 每段首句给结论，量化表达优先 | ✅ M2 |
 | `social` | 社交媒体 | 短平快 | 句长 ≤ 20 字为主，可用钩子开头 | ✅ M2 |
 
-> 状态说明（2026-11-23）：`custom`（用户自定义风格模板，DB 存 prompt 片段）在规划中，
-> 当前实现只上线了上表 5 种内置风格——`/styles` 返回的就是这 5 项。
+> 状态说明（2026-11-24）：自定义风格已实现——用户可在 Web `/styles` 页或 `POST /styles`
+> 创建风格（名称 + 描述 + ≤1000 字 prompt 片段），保存后与内置风格一起出现在 `/styles`，
+> 可直接用于多风格并行改写与批量任务。内置 5 种仍是代码内定义、只读；DB 故障时
+> `/styles` 自动降级为只返回内置风格（§7.1 实现注记）。
 
 多版本输出 = 对同一文本并行发起 N 个风格请求（默认 N=3，UI 可勾选），每个版本都走 §6.3 质量闸门。
 
@@ -564,13 +567,15 @@ class ModelProvider(Protocol):
 | POST | `/providers/{id}/test` | 实测连通性（列模型，不消耗 token） | — |
 | POST | `/providers/test` | 保存前预检（body 带 kind/base_url/api_key） | — |
 | GET | `/models` | 可用模型（含健康状态） | — |
-| GET | `/styles` | 风格预设列表 | — |
+| GET | `/styles` | 风格列表：内置 5 种 + 自定义（`builtin` 标记，自定义带 `prompt`） | — |
+| POST | `/styles` | 创建自定义风格 `{name, description?, prompt}` | — |
+| PATCH/DELETE | `/styles/{id}` | 修改/删除自定义风格（内置 id 返回 400 `builtin_style`） | — |
 | GET | `/health` | 存活 + 各 provider 可达性 + 引擎版本 | — |
 
 > **实现注记（M4）**：`/lexicons/*`、`/history`、`/batch` 均已实现（SQLite/PG 同一套 metadata，
 > 启动幂等 `create_all`——出现首个破坏性结构变更时再引入 Alembic）。
 > analyze/rewrite 对 DB 故障优雅降级：词库读不到就用内置词库，历史写不进也不影响响应，
-> **评分/改写永不因存储 500**。
+> **评分/改写永不因存储 500**。`/styles` 同理：自定义风格读不到时只返回内置 5 种。
 
 OpenAPI 自动生成：`http://<host>/docs`（Swagger）与 `/redoc`；前端请求/响应类型**手写在 `apps/web/lib/types.ts`**，契约由 API 测试与 Playwright e2e 保证（`openapi-typescript` 生成 `packages/api-types` 列为后续项，尚未落地）。
 
@@ -647,9 +652,10 @@ lexicon_terms(id TEXT PK, lexicon_id FK, term TEXT, layer TEXT DEFAULT 'cliches'
 -- layer：词条喂给引擎哪个检测器（cliches/vague/templates/…，见 engine.LAYERS）
 disabled_terms(id TEXT PK, term TEXT, source TEXT)   -- 用户禁用的内置词库条目
 
--- 风格预设（内置只读 + 用户自定义）
-presets(id TEXT PK, name TEXT, style_id TEXT UNIQUE, style_prompt TEXT,
-        is_builtin BOOL, created_at, updated_at)
+-- 自定义风格（内置 5 种在代码里，不入库；避免升级覆盖与误删）
+rewrite_styles(id TEXT PK, name TEXT, description TEXT NULL,
+               style_prompt TEXT, created_at, updated_at)
+-- id = uuid4().hex（32 位），与 rewrite_history.style / batch_jobs.style 列宽一致
 
 -- 历史：默认 store=never，stored_text 恒 NULL
 rewrite_history(id TEXT PK, text_hash TEXT, text_len INT, lang TEXT,
@@ -755,6 +761,7 @@ de-ai-ify/
 |---|---|---|
 | `/` | 主编辑器 | 左：编辑区；右：评分面板（总分环 + 八维条 + findings 列表）；顶：模型/风格/隐私徽标；底：版本 Tabs + Diff 切换 |
 | `/lexicon` | 词库管理 | 内置词库只读浏览/停用；自定义词库 CRUD、CSV 导入导出 |
+| `/styles` | 风格管理 | 内置 5 种只读展示；自定义风格 CRUD（名称/描述/prompt），保存即出现在工作台 |
 | `/settings` | 设置 | provider 与 key（存 env/后端，UI 只测连通）、默认风格、隐私开关、历史清除 |
 | `/history` | 历史 | `store=never` 时显示空态说明，而非报错 |
 

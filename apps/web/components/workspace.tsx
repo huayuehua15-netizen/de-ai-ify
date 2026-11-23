@@ -350,6 +350,7 @@ export function Workspace() {
   const activeVersion =
     versions.find((v) => v.style === activeStyle) ?? versions[0] ?? null;
   const styleName = (id: string) => styles.find((s) => s.id === id)?.name ?? id;
+  const styleLabels = Object.fromEntries(styles.map((s) => [s.id, s.name]));
   const diffVersion =
     diffBase && activeVersion && activeVersion.text && activeVersion.style
       ? activeVersion
@@ -421,6 +422,12 @@ export function Workspace() {
               className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-600 transition-colors hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
             >
               词库
+            </a>
+            <a
+              href="/styles"
+              className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-600 transition-colors hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
+            >
+              风格
             </a>
             <a
               href="/history"
@@ -567,6 +574,7 @@ export function Workspace() {
                 activeStyle={activeStyle}
                 onSelect={setActiveStyle}
                 onAdopt={handleAdopt}
+                labels={styleLabels}
               />
               {activeVersion?.gateReason && (
                 <p className="text-xs text-zinc-500">

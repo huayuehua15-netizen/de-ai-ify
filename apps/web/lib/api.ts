@@ -74,6 +74,33 @@ export function fetchStyles(): Promise<StyleOut[]> {
   return request<StyleOut[]>("/api/v1/styles");
 }
 
+/* —— 自定义风格（风格页）—— */
+
+export function createStyle(body: {
+  name: string;
+  description?: string | null;
+  prompt: string;
+}): Promise<StyleOut> {
+  return request<StyleOut>("/api/v1/styles", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function updateStyle(
+  id: string,
+  body: { name?: string; description?: string | null; prompt?: string },
+): Promise<StyleOut> {
+  return request<StyleOut>(`/api/v1/styles/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteStyle(id: string): Promise<void> {
+  return request<void>(`/api/v1/styles/${id}`, { method: "DELETE" });
+}
+
 export function fetchModels(): Promise<ProviderOut[]> {
   return request<ProviderOut[]>("/api/v1/models");
 }

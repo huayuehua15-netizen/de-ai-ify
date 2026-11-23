@@ -1,10 +1,11 @@
 """ORM 模型（表结构见 docs/DEVELOPMENT.md §8.1）。
 
-四组表：自定义词库（lexicons/lexicon_terms/disabled_terms）、
+五组表：自定义词库（lexicons/lexicon_terms/disabled_terms）、
+自定义风格（rewrite_styles，只存用户创建的 prompt 片段，内置风格在代码里）、
 改写历史（rewrite_history，默认 stored_text 为 NULL —— 隐私承诺 §8.2）、
 供应商配置（provider_configs）、批量任务（batch_jobs，只存进度与摘要）。
 
-presets、settings、api_keys 尚未使用，待需要时再加。
+settings、api_keys 尚未使用，待需要时再加。
 """
 
 from datetime import UTC, datetime
@@ -64,6 +65,26 @@ class LexiconTerm(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     lexicon: Mapped[Lexicon] = relationship(back_populates="terms")
+
+
+class RewriteStyle(Base):
+    """用户自定义改写风格：一段注入 system prompt 的风格指令（docs §6.1）。
+
+    内置风格**不入库**：它们定义在 services/styles.py 的 STYLES 里，随代码升级，
+    也不会被用户误删或改坏。id 用 uuid4().hex（32 位），与 history.style /
+    batch_jobs.style 的列宽一致。
+    """
+
+    __tablename__ = "rewrite_styles"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(40), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    style_prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
 
 
 class DisabledTerm(Base):

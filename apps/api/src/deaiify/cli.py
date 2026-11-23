@@ -17,7 +17,7 @@ import asyncio
 import json
 import sys
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
@@ -34,6 +34,9 @@ from deaiify.cli_output import (
 from deaiify.config import get_settings
 from deaiify.engine import analyze as engine_analyze
 from deaiify.engine.version import ENGINE_VERSION
+
+if TYPE_CHECKING:
+    from deaiify.services.styles import Style
 
 app = typer.Typer(
     help="de-ai-ify CLI：评分 / 改写 / 词库 / 批量 / 服务（docs/DEVELOPMENT.md §11）",
@@ -56,6 +59,30 @@ def _read_text(path: Path) -> str:
     except UnicodeDecodeError:
         typer.secho(f"文件不是 UTF-8 编码：{path}", fg=typer.colors.RED, err=True)
         raise typer.Exit(EXIT_CONFIG) from None
+
+
+def _resolve_style(style_id: str) -> "Style | None":
+    """内置风格直接命中；自定义风格（Web/API 创建）从 DB 读取一次。
+
+    CLI 没有请求级会话，这里临时开一个；DB 不可用时返回 None，
+    由调用方按「未知风格」处理（内置风格不依赖 DB）。
+    """
+    from deaiify.services.styles import get_style, resolve_style
+
+    builtin = get_style(style_id)
+    if builtin is not None:
+        return builtin
+
+    async def _load():
+        from deaiify.db.session import get_session_factory
+
+        async with get_session_factory()() as session:
+            return await resolve_style(session, style_id)
+
+    try:
+        return asyncio.run(_load())
+    except Exception:  # noqa: BLE001 - DB 不可用时降级为内置风格
+        return None
 
 
 # ============================================================
@@ -180,7 +207,12 @@ def analyze(
 def rewrite(
     path: Annotated[Path, typer.Argument(help="待改写文本文件（UTF-8）")],
     style: Annotated[
-        str, typer.Option("--style", "-s", help="风格 id：natural/concise/academic/business/social")
+        str,
+        typer.Option(
+            "--style",
+            "-s",
+            help="内置 natural/concise/academic/business/social，或自定义风格 id",
+        ),
     ] = "natural",
     versions: Annotated[
         int, typer.Option("--versions", "-n", help="生成几个版本（同风格重复采样）")
@@ -199,13 +231,13 @@ def rewrite(
     from deaiify.providers.base import ProviderError
     from deaiify.providers.registry import get_provider
     from deaiify.services.rewrite import rewrite_one
-    from deaiify.services.styles import get_style
 
     text = _read_text(path)
-    st = get_style(style)
+    st = _resolve_style(style)
     if st is None:
         typer.secho(
-            f"未知风格 {style}（可用：natural/concise/academic/business/social）",
+            f"未知风格 {style}（内置：natural/concise/academic/business/social；"
+            "自定义风格用 `deaiify` Web 界面创建后按其 id 指定）",
             fg=typer.colors.RED,
             err=True,
         )
@@ -305,13 +337,12 @@ def batch(
     from deaiify.providers.base import ProviderError
     from deaiify.providers.registry import get_provider
     from deaiify.services.rewrite import rewrite_one
-    from deaiify.services.styles import get_style
 
     if not directory.is_dir():
         typer.secho(f"不是目录：{directory}", fg=typer.colors.RED, err=True)
         raise typer.Exit(EXIT_CONFIG)
 
-    st = get_style(style)
+    st = _resolve_style(style)
     if st is None:
         typer.secho(f"未知风格 {style}", fg=typer.colors.RED, err=True)
         raise typer.Exit(EXIT_CONFIG)

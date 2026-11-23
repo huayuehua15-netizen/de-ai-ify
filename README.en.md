@@ -36,7 +36,7 @@ rewrites the text in a chosen style, then scores the result again to prove the r
 |---|---|
 | **Explainable 8-dimension score** | Clichés, sentence-length uniformity, connectives, nominalization, structural repetition, template phrases, vagueness, personalization; every hit returns span, reason and suggestion |
 | **Register-aware weighting** | Detects academic / official / legal / technical / product / news / colloquial Chinese and reweights dimensions so formal documents are not flagged incorrectly |
-| **Rewrite quality gate** | Five styles in parallel, with fact-anchor recall, length-ratio bounds and score-drop validation; retries when a rewrite fails the gate |
+| **Rewrite quality gate** | Five built-in styles plus custom styles in parallel, with fact-anchor recall, length-ratio bounds and score-drop validation; retries when a rewrite fails the gate |
 | **Diff and versions** | Word/character-level diff, side-by-side and inline views, multi-version tabs with adopt, undo and rescore |
 | **Privacy by default** | Scoring is fully local; source text is not stored (`stored_text` stays NULL), history keeps only hash, length and scores |
 | **Multiple entry points** | Web UI, REST API, CLI and Docker self-hosting on one engine |
@@ -157,7 +157,7 @@ Full endpoints and SSE protocol: [docs/DEVELOPMENT.md §7](docs/DEVELOPMENT.md).
 ### Known limitations
 
 - Batch rewritten text is not retained after a restart (progress and scores are).
-- Only five built-in styles; custom styles are not implemented yet.
+- A custom style is a prompt snippet; results vary by model, so compare a few versions on a sample first.
 - English text is supported, but register detection is Chinese-only; the corpus is not stratified by register.
 - Rate limiting and batch queue are in-process; multiple replicas count independently.
 

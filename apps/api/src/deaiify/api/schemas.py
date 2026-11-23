@@ -74,6 +74,11 @@ class StyleOut(BaseModel):
     id: str
     name: str
     description: str
+    builtin: bool = True
+    prompt: str | None = Field(
+        default=None,
+        description="自定义风格的 prompt 片段；内置风格不返回（代码内定义）",
+    )
 
 
 # —— 批量任务（docs §6.5、§7.1）——

@@ -90,6 +90,10 @@ export interface StyleOut {
   id: string;
   name: string;
   description: string;
+  /** 内置风格只读；自定义风格可在「风格」页编辑/删除 */
+  builtin: boolean;
+  /** 仅自定义风格返回其 prompt 片段（内置 prompt 在代码里） */
+  prompt: string | null;
 }
 
 export interface ModelOut {

@@ -18,7 +18,7 @@ from deaiify.providers.base import ProviderError
 from deaiify.services import history as history_svc
 from deaiify.services.providers import resolve_model
 from deaiify.services.rewrite import rewrite_one, stream_rewrite
-from deaiify.services.styles import get_style
+from deaiify.services.styles import Style, resolve_style
 
 router = APIRouter()
 
@@ -53,9 +53,10 @@ async def _record_history(
 
 async def _prepare(
     req: RewriteRequest, session: AsyncSession | None = None
-) -> tuple[list[str], int, str, str, Any]:
+) -> tuple[list[Style], int, str, str, Any]:
     """公共校验：文本/风格/provider/模型；返回 (styles, before_score, lang, model, provider)。
 
+    风格解析：内置优先，其次查自定义风格表（DB 不可用时只剩内置）。
     供应商解析优先级（docs §6.4 扩展）：请求指定的 DB 配置 > DB 默认配置 > .env。
     """
     settings = get_settings()
@@ -64,14 +65,17 @@ async def _prepare(
             "invalid_text",
             f"文本超过 {settings.max_text_chars} 字上限（可通过 DEAIIFY_MAX_TEXT_CHARS 调整）",
         )
-    # 去重且保序
-    styles: list[str] = list(dict.fromkeys(req.styles))
-    for sid in styles:
-        if get_style(sid) is None:
+    # 去重且保序；自定义风格需要查库，因此逐项解析而不是查静态字典
+    styles: list[Style] = []
+    for sid in dict.fromkeys(req.styles):
+        resolved = await resolve_style(session, sid)
+        if resolved is None:
             raise ApiError(
                 "invalid_style",
-                f"未知风格 {sid}（可用：natural/concise/academic/business/social）",
+                f"未知风格 {sid}（内置：natural/concise/academic/business/social；"
+                "自定义风格见 GET /styles）",
             )
+        styles.append(resolved)
 
     provider, model = await resolve_model(
         session,
@@ -112,14 +116,14 @@ async def rewrite_endpoint(
         *(
             rewrite_one(
                 req.text,
-                get_style(sid),  # type: ignore[arg-type]
+                style,
                 lang,
                 provider,
                 model,
                 score_before=before_score,
                 use_gate=req.gate,
             )
-            for sid in styles
+            for style in styles
         )
     )
     for outcome in outcomes:
@@ -153,16 +157,16 @@ async def rewrite_stream_endpoint(
         started = time.perf_counter()
         yield _sse(
             "start",
-            {"styles": styles, "before": before_score, "model": model},
+            {"styles": [s.id for s in styles], "before": before_score, "model": model},
         )
         finished = 0
         # 流式按风格顺序执行：并行流会让多路 chunk 交错，客户端解析复杂化（docs §6.1 说明）
-        for sid in styles:
-            style = get_style(sid)
+        for style in styles:
+            sid = style.id
             try:
                 async for ev in stream_rewrite(
                     req.text,
-                    style,  # type: ignore[arg-type]
+                    style,
                     lang,
                     provider,
                     model,

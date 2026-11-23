@@ -1,6 +1,20 @@
-"""内置风格预设矩阵（docs/DEVELOPMENT.md §6.1）。"""
+"""改写风格：5 个内置预设（只读）+ 用户自定义风格（DB，docs §6.1）。
 
+内置风格留在代码里，升级即可生效，也避免用户误删；自定义风格只存一段
+注入 system prompt 的 `style_prompt`，与内置风格同构，因此改写管线不需要
+区分两者的来源。
+
+DB 不可用时降级为「只有内置风格」：`/styles` 与纯内置风格的改写仍可用。
+"""
+
+import uuid
 from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from deaiify.api.errors import ApiError
+from deaiify.db.models import RewriteStyle
 
 
 @dataclass(frozen=True)
@@ -9,6 +23,7 @@ class Style:
     name: str
     description: str
     style_prompt: str
+    builtin: bool = True
 
 
 STYLES: dict[str, Style] = {
@@ -64,6 +79,124 @@ STYLES: dict[str, Style] = {
 
 DEFAULT_STYLE = "natural"
 
+# 与 API 层 Pydantic 限制保持一致（服务层也校验，方便脚本直接调用）
+NAME_MAX = 40
+DESC_MAX = 200
+PROMPT_MAX = 1000
+
 
 def get_style(style_id: str) -> Style | None:
+    """只查内置风格（同步、无 DB）；自定义风格走 `resolve_style`。"""
     return STYLES.get(style_id)
+
+
+def _from_row(row: RewriteStyle) -> Style:
+    return Style(
+        id=row.id,
+        name=row.name,
+        description=row.description or "",
+        style_prompt=row.style_prompt,
+        builtin=False,
+    )
+
+
+async def list_styles(session: AsyncSession | None) -> list[Style]:
+    """内置在前、自定义在后（按创建时间）。DB 故障时只返回内置。"""
+    styles = list(STYLES.values())
+    if session is None:
+        return styles
+    try:
+        rows = await session.scalars(select(RewriteStyle).order_by(RewriteStyle.created_at))
+        styles.extend(_from_row(r) for r in rows)
+    except Exception:  # noqa: BLE001 - 目录降级：内置风格永远可用
+        pass
+    return styles
+
+
+async def resolve_style(session: AsyncSession | None, style_id: str) -> Style | None:
+    """按 id 解析风格：先内置，再自定义。DB 故障时自定义风格视为不存在。"""
+    builtin = STYLES.get(style_id)
+    if builtin is not None:
+        return builtin
+    if session is None:
+        return None
+    try:
+        row = await session.get(RewriteStyle, style_id)
+    except Exception:  # noqa: BLE001 - 同上，降级到内置
+        return None
+    return _from_row(row) if row is not None else None
+
+
+def _clean(name: str, prompt: str, description: str | None) -> tuple[str, str, str | None]:
+    name = name.strip()
+    prompt = prompt.strip()
+    description = (description or "").strip() or None
+    if not name:
+        raise ApiError("invalid_style", "风格名称不能为空", 400)
+    if len(name) > NAME_MAX:
+        raise ApiError("invalid_style", f"风格名称最多 {NAME_MAX} 字", 400)
+    if not prompt:
+        raise ApiError("invalid_style", "风格指令不能为空", 400)
+    if len(prompt) > PROMPT_MAX:
+        raise ApiError("invalid_style", f"风格指令最多 {PROMPT_MAX} 字", 400)
+    if description and len(description) > DESC_MAX:
+        raise ApiError("invalid_style", f"风格描述最多 {DESC_MAX} 字", 400)
+    return name, prompt, description
+
+
+def _ensure_custom(style_id: str) -> None:
+    if style_id in STYLES:
+        raise ApiError("builtin_style", f"内置风格 {style_id} 只读，不能修改或删除", 400)
+
+
+async def _get_custom(session: AsyncSession, style_id: str) -> RewriteStyle:
+    _ensure_custom(style_id)
+    row = await session.get(RewriteStyle, style_id)
+    if row is None:
+        raise ApiError("not_found", f"风格 {style_id} 不存在", 404)
+    return row
+
+
+async def create_custom_style(
+    session: AsyncSession,
+    *,
+    name: str,
+    description: str | None,
+    style_prompt: str,
+) -> Style:
+    name, prompt, description = _clean(name, style_prompt, description)
+    row = RewriteStyle(
+        id=uuid.uuid4().hex,
+        name=name,
+        description=description,
+        style_prompt=prompt,
+    )
+    session.add(row)
+    await session.commit()
+    await session.refresh(row)
+    return _from_row(row)
+
+
+async def update_custom_style(
+    session: AsyncSession,
+    style_id: str,
+    patch: dict[str, str | None],
+) -> Style:
+    """部分更新；name/prompt 不接受空值，description 传空字符串即清空。"""
+    row = await _get_custom(session, style_id)
+    name = patch["name"] if "name" in patch else row.name
+    prompt = patch["style_prompt"] if "style_prompt" in patch else row.style_prompt
+    description = patch["description"] if "description" in patch else row.description
+    name, prompt, description = _clean(name or "", prompt or "", description)
+    row.name = name
+    row.style_prompt = prompt
+    row.description = description
+    await session.commit()
+    await session.refresh(row)
+    return _from_row(row)
+
+
+async def delete_custom_style(session: AsyncSession, style_id: str) -> None:
+    row = await _get_custom(session, style_id)
+    await session.delete(row)
+    await session.commit()

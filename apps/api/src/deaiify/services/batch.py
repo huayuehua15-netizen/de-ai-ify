@@ -30,7 +30,7 @@ from deaiify.providers.base import ProviderError
 from deaiify.services import history as history_svc
 from deaiify.services.providers import resolve_model
 from deaiify.services.rewrite import rewrite_one
-from deaiify.services.styles import get_style
+from deaiify.services.styles import Style
 
 _MAX_JOBS = 20  # 保留最近多少个任务（DB 与内存同步裁剪）
 
@@ -123,13 +123,13 @@ async def _trim_jobs(session: AsyncSession) -> None:
         await session.commit()
 
 
-async def create_job(session: AsyncSession, req: BatchRequest) -> BatchJob:
-    """建任务 + 落库 + 起后台协程。请求立即返回 job_id（docs §6.5）。"""
-    settings = get_settings()
-    style = get_style(req.styles[0])
-    if style is None:  # 路由已校验，此处兜底
-        raise ValueError(f"未知风格 {req.styles[0]}")
+async def create_job(session: AsyncSession, req: BatchRequest, style: Style) -> BatchJob:
+    """建任务 + 落库 + 起后台协程。请求立即返回 job_id（docs §6.5）。
 
+    style 由路由层解析后传入：任务全程使用创建时的快照，即使随后风格被改或删，
+    已排队任务的行为也保持确定。
+    """
+    settings = get_settings()
     # 模型名此刻可能还解析不出来（走 DB 默认供应商时，模型取自该配置），
     # 先记请求里显式给的值，_run_job 解析完再回填真实值。
     requested_model = req.model.name or settings.default_model or ""
@@ -180,13 +180,13 @@ async def create_job(session: AsyncSession, req: BatchRequest) -> BatchJob:
         ],
     )
 
-    task = asyncio.create_task(_run_job(job_id, req))
+    task = asyncio.create_task(_run_job(job_id, req, style))
     _TASKS.add(task)
     task.add_done_callback(_TASKS.discard)
     return job
 
 
-async def _run_job(job_id: str, req: BatchRequest) -> None:
+async def _run_job(job_id: str, req: BatchRequest, style: Style) -> None:
     """后台执行：并发受限地跑完所有条目，逐条落状态，单条失败不中断。"""
     settings = get_settings()
     rows = _RESULTS.get(job_id, [])
@@ -215,7 +215,6 @@ async def _run_job(job_id: str, req: BatchRequest) -> None:
         await _set_status(job_id, "failed", error=message)
         return
 
-    style = get_style(req.styles[0])
     sem = asyncio.Semaphore(max(1, settings.batch_concurrency))
 
     # 回填真实模型名（用户看到的是"这次到底用的哪个模型"）
@@ -229,7 +228,7 @@ async def _run_job(job_id: str, req: BatchRequest) -> None:
                 before = analyze(item.text)
                 outcome = await rewrite_one(
                     item.text,
-                    style,  # type: ignore[arg-type]
+                    style,
                     before.lang,
                     provider,
                     model,
@@ -251,7 +250,7 @@ async def _run_job(job_id: str, req: BatchRequest) -> None:
                     session=None,
                     text=item.text,
                     lang=before.lang,
-                    style=style.id,  # type: ignore[union-attr]
+                    style=style.id,
                     model=outcome.model,
                     score_before=outcome.score_before,
                     score_after=outcome.score_after,
