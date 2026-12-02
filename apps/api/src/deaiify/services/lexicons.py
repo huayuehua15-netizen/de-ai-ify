@@ -53,6 +53,25 @@ async def load_engine_terms(
     return extra, disabled
 
 
+async def load_terms_by_refs(session: AsyncSession, refs: list[str]) -> tuple[list[Term], set[str]]:
+    """按 id 或名称解析词库再取词条；认不出的 ref 直接跳过（不报错）。
+
+    CLI 的 `--lexicon` 允许写名称（`公司黑话`），API 的 `lexicon_ids` 写 id。
+    两者共用这条路径：先按主键查，再按名称查——名字认不出就当没选，
+    因为评分命令不该因为一个打错的词库名而整体失败。
+    """
+    ids: list[str] = []
+    for ref in refs:
+        by_id = await session.get(Lexicon, ref)
+        if by_id is not None:
+            ids.append(by_id.id)
+            continue
+        found = await session.scalar(select(Lexicon).where(Lexicon.name == ref))
+        if found is not None:
+            ids.append(found.id)
+    return await load_engine_terms(session, ids)
+
+
 async def list_lexicons(session: AsyncSession) -> list[Lexicon]:
     result = await session.scalars(select(Lexicon).order_by(Lexicon.created_at.desc()))
     return list(result)
@@ -63,6 +82,30 @@ async def get_lexicon(session: AsyncSession, lexicon_id: str) -> Lexicon:
     if lex is None:
         raise ApiError("not_found", f"词库 {lexicon_id} 不存在", 404)
     return lex
+
+
+DEFAULT_CLI_LEXICON = "cli"
+
+
+async def resolve_lexicon(session: AsyncSession, ref: str | None) -> Lexicon:
+    """按 id 或名称找词库；找不到就建一个（CLI 便利入口）。
+
+    `ref` 为空时落到名称 `cli` 的默认词库：CLI 用户不该先跑一次
+    「建词库」才能 `deaiify lex add 抓手`，但也不该把词条塞进任意已有词库。
+    """
+    name = (ref or "").strip() or DEFAULT_CLI_LEXICON
+    by_id = await session.get(Lexicon, name)
+    if by_id is not None:
+        return by_id
+    existing = await session.scalar(select(Lexicon).where(Lexicon.name == name))
+    if existing is not None:
+        return existing
+    return await create_lexicon(
+        session,
+        name=name,
+        description="CLI 创建" if ref is None else None,
+        lang="zh",
+    )
 
 
 async def create_lexicon(
@@ -108,6 +151,7 @@ def _term_row(lexicon_id: str, raw: dict[str, Any]) -> LexiconTerm:
         id=_new_id(),
         lexicon_id=lexicon_id,
         term=term,
+        layer=layer,
         match_mode=mode,
         weight=weight,
         replacement=(str(raw["replacement"]) if raw.get("replacement") else None),

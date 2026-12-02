@@ -110,8 +110,9 @@ export function HistoryPage() {
           <strong>看不到原文是设计如此。</strong>当前为隐私模式（
           <code className="rounded bg-sky-100 px-1 dark:bg-sky-900">DEAIIFY_STORE=never</code>
           ），数据库只保存文本哈希、长度和分数，不保存内容本身。
-          如需保存原文，把它设为 <code className="rounded bg-sky-100 px-1 dark:bg-sky-900">optin</code>
-          ，并在改写请求里勾选「保存这次」。
+          如需保存原文，先在后端把 <code className="rounded bg-sky-100 px-1 dark:bg-sky-900">DEAIIFY_STORE</code>
+          设为 <code className="rounded bg-sky-100 px-1 dark:bg-sky-900">optin</code>
+          并重启 API，再回编辑器勾选顶栏的「保存这次原文」。
         </div>
       )}
 

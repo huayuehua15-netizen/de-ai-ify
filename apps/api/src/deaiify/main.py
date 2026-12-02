@@ -27,32 +27,41 @@ def _warm_providers() -> None:
 
 
 async def _init_schema() -> None:
-    """启动建表（幂等 create_all）。
+    """启动建表（幂等 create_all，实现在 `db/schema.py`，CLI 共用同一处）。
 
-    M4 用 create_all 而非 Alembic：当前只有一版表结构，两模式（PG/SQLite）
-    同一套 metadata 即可；出现第一个破坏性结构变更时再引入 Alembic 迁移链。
     存储不可用时不阻塞启动（health 会如实报告 unavailable）。
     """
-    from sqlalchemy import text
-
-    from deaiify.db.models import Base
-    from deaiify.db.session import get_engine
-
     try:
-        engine = get_engine()
-        # SQLite 保证父目录存在（lite 模式 ./data/ 可能未创建）
-        if engine.dialect.name == "sqlite" and engine.url.database:
-            from pathlib import Path
+        from deaiify.db.schema import init_schema
 
-            db_path = Path(engine.url.database)
-            if db_path.parent and str(db_path.parent) not in ("", "."):
-                db_path.parent.mkdir(parents=True, exist_ok=True)
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
-            # 触发一次真实往返，暴露连接问题给 health（而非启动崩溃）
-            await conn.execute(text("SELECT 1"))
+        await init_schema()
     except Exception as exc:  # noqa: BLE001 - 存储故障降级启动
         print(f"[deaiify] schema init skipped: {type(exc).__name__}: {exc}")
+
+
+async def _purge_expired_history() -> None:
+    """启动时清理过期历史（optin + DEAIIFY_HISTORY_TTL_DAYS 场景）。
+
+    never 模式（默认）不写 expires_at，因此这里通常一次空转；
+    保留这一步是为了让 TTL 承诺在进程重启后立刻生效，而不是等下个周期。
+    """
+    try:
+        from deaiify.db.session import get_session_factory
+        from deaiify.services import history as history_svc
+
+        async with get_session_factory()() as session:
+            n = await history_svc.purge_expired(session)
+        if n:
+            print(f"[deaiify] 清理过期历史 {n} 条")
+    except Exception as exc:  # noqa: BLE001 - 清理失败不阻塞启动
+        print(f"[deaiify] history purge skipped: {type(exc).__name__}: {exc}")
+
+
+async def _purge_loop(interval_s: float) -> None:
+    """周期性清理过期历史（长跑进程靠它兑现 TTL，而非只在重启时）。"""
+    while True:
+        await asyncio.sleep(interval_s)
+        await _purge_expired_history()
 
 
 async def _reconcile_batch() -> None:
@@ -75,19 +84,29 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # health 惰性探测不阻塞启动；建表失败仅告警
     await _init_schema()
     await _reconcile_batch()
+    await _purge_expired_history()
     warm = asyncio.create_task(asyncio.to_thread(_warm_providers))
+    # TTL 清理周期任务：0 表示只在启动时清一次（lite / 测试场景）
+    interval = get_settings().history_purge_interval_s
+    purger = asyncio.create_task(_purge_loop(interval)) if interval > 0 else None
     yield
     warm.cancel()
+    if purger is not None:
+        purger.cancel()
     await dispose_engine()
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    # 文档页默认关闭（docs §11 `serve --api-docs`）；关闭时 /docs 直接 404，
+    # 不暴露任何 schema。开发期由 CLI 打开或设 DEAIIFY_API_DOCS=1。
+    docs = {} if settings.api_docs else {"docs_url": None, "redoc_url": None, "openapi_url": None}
     app = FastAPI(
         title="de-ai-ify API",
         version=__version__,
         description="去 AI 味：可解释的 AI 文本评分与改写（接口设计见 docs/DEVELOPMENT.md §7）",
         lifespan=lifespan,
+        **docs,
     )
     app.state.limiter = SlidingWindowLimiter(settings.rate_limit_per_min)
     register_error_handlers(app)

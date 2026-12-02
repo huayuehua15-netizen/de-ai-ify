@@ -110,20 +110,25 @@ async def update_style(
     body: StylePatchIn,
     session: AsyncSession = Depends(get_session),
 ) -> StyleOut:
+    # exclude_unset：显式传 "description": null 表示**清空**描述。
+    # 旧写法按"非 None 才收"过滤，导致前端把描述删空后保存时静默无效（旧描述还在）。
     patch: dict[str, str | None] = {}
-    if body.name is not None:
-        patch["name"] = body.name
-    if body.description is not None:
-        patch["description"] = body.description
-    if body.prompt is not None:
-        patch["style_prompt"] = body.prompt
+    for field, column in (
+        ("name", "name"),
+        ("description", "description"),
+        ("prompt", "style_prompt"),
+    ):
+        if field in body.model_fields_set:
+            value = getattr(body, field)
+            # name / prompt 是 NOT NULL 列，传 null 视为没传；description 允许 null。
+            if value is None and column != "description":
+                continue
+            patch[column] = value
     if not patch:
         raise ApiError("invalid_request", "没有可更新的字段", 400)
     return _style_out(await style_svc.update_custom_style(session, style_id, patch))
 
 
 @router.delete("/styles/{style_id}", status_code=204, summary="删除自定义风格")
-async def delete_style(
-    style_id: str, session: AsyncSession = Depends(get_session)
-) -> None:
+async def delete_style(style_id: str, session: AsyncSession = Depends(get_session)) -> None:
     await style_svc.delete_custom_style(session, style_id)

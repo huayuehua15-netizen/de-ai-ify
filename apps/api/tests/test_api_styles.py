@@ -65,6 +65,22 @@ def test_custom_style_crud(db_client: TestClient) -> None:
     assert [s["id"] for s in db_client.get("/api/v1/styles").json()] == BUILTIN_IDS
 
 
+def test_patch_can_clear_description(db_client: TestClient) -> None:
+    created = _create(db_client)
+    assert created["description"] == "短句、结论先行"
+
+    # 显式 null = 清空；不能被当成「没传」而静默保留旧值
+    # （Style.description 在 service 层是 str，清空后对外是空串）
+    resp = db_client.patch(f"/api/v1/styles/{created['id']}", json={"description": None})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["description"] == ""
+
+    # name / prompt 传 null 无意义（NOT NULL），视为没传 → 无字段可更新
+    resp = db_client.patch(f"/api/v1/styles/{created['id']}", json={"name": None})
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "invalid_request"
+
+
 def test_builtin_style_is_readonly(db_client: TestClient) -> None:
     resp = db_client.patch("/api/v1/styles/natural", json={"name": "改掉"})
     assert resp.status_code == 400

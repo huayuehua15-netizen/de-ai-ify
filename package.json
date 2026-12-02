@@ -35,6 +35,7 @@
     "lint:web": "pnpm --filter web lint",
     "lint:api": "uv run --project apps/api ruff check apps/api",
     "format:api": "uv run --project apps/api ruff format apps/api",
+    "format:check": "uv run --project apps/api ruff format --check apps/api",
     "typecheck": "pnpm --filter web exec tsc --noEmit",
     "test": "uv run --project apps/api pytest && pnpm test:web",
     "test:web": "pnpm --filter web test",

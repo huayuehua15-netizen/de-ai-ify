@@ -59,13 +59,21 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+/**
+ * 评分（`POST /analyze`）。
+ *
+ * `lexiconIds` 是用户在 `/lexicon` 页建的词库 id：不传就只用内置词库
+ * （内置停用清单始终生效，它是全局开关，不需要显式选中某个词库）。
+ */
 export function analyze(
   text: string,
-  opts: { signal?: AbortSignal } = {},
+  opts: { signal?: AbortSignal; lexiconIds?: string[] } = {},
 ): Promise<AnalysisResult> {
+  const body: Record<string, unknown> = { text, lang: "auto" };
+  if (opts.lexiconIds?.length) body.lexicon_ids = opts.lexiconIds;
   return request<AnalysisResult>("/api/v1/analyze", {
     method: "POST",
-    body: JSON.stringify({ text, lang: "auto" }),
+    body: JSON.stringify(body),
     signal: opts.signal,
   });
 }
@@ -101,6 +109,16 @@ export function deleteStyle(id: string): Promise<void> {
   return request<void>(`/api/v1/styles/${id}`, { method: "DELETE" });
 }
 
+/**
+ * 列出可用模型 + 上游可达性（`GET /models`）。
+ *
+ * 与 `/providers` 的区别：这里会**真的去探上游**（每个供应商至多 4 秒，服务端
+ * 30 秒缓存），所以慢。工作台因此走 `fetchProviderConfigs()`——模型名的探测
+ * 不该拖住首屏。要展示"哪个 provider 现在通"时才用它。
+ *
+ * @remarks 当前无 UI 调用点；保留是因为该端点有 `/health` 覆盖不到的能力
+ * （枚举模型名而不只是连通性）。
+ */
 export function fetchModels(): Promise<ProviderOut[]> {
   return request<ProviderOut[]>("/api/v1/models");
 }
@@ -172,6 +190,12 @@ export function fetchLexicons(): Promise<Lexicon[]> {
   return request<Lexicon[]>("/api/v1/lexicons");
 }
 
+/**
+ * 单个词库的详情（`GET /lexicons/{id}`，带 `terms`）。
+ *
+ * @remarks 当前无 UI 调用点：`/lexicon` 页用 `fetchLexicons()` 一次拿全部，
+ * 详情直接取列表里的对象，省得每次点开都多一跳。词条很多时改成按需拉更划算。
+ */
 export function fetchLexicon(id: string): Promise<Lexicon> {
   return request<Lexicon>(`/api/v1/lexicons/${id}`);
 }
@@ -267,6 +291,8 @@ export function createBatch(body: {
   styles: string[];
   model: { provider?: string | null; name?: string | null; provider_config_id?: string | null };
   gate?: boolean;
+  /** 整批共用的自定义词库（docs §6.5）；不传就只用内置词库 */
+  lexicon_ids?: string[];
 }): Promise<BatchJobOut> {
   return request<BatchJobOut>("/api/v1/batch", {
     method: "POST",

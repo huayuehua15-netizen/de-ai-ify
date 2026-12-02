@@ -266,3 +266,70 @@ def test_gate_unit_anchors_and_ratio() -> None:
     verdict = evaluate_gate(ORIGINAL, BAD_REWRITE, score_before=80)
     assert verdict.status == "fail"
     assert verdict.reason and "锚点" in verdict.reason
+
+
+# —— 词库上下文：before 分、prompt 禁词、闸门重评分必须是同一套 ——
+#
+# 这三处只要有一处漏传，用户就会看到「优化后还是那个分」或者「闸门说我 pass
+# 但面板分没降」——比没做自定义词库更让人困惑。
+#
+# 注意选词：原始文本的 cliche 维度已经顶到 100（饱和），加词条不会再加分；
+# 这里用本来就干净的 GOOD_REWRITE 做载体，分差才看得见。
+
+_CUSTOM_TERM = "复购率"  # 内置词库不收录，只在自定义词库里存在
+
+
+def _make_lexicon(client) -> str:
+    created = client.post(
+        "/api/v1/lexicons",
+        json={"name": "财报黑话", "terms": [{"term": _CUSTOM_TERM, "layer": "cliches"}]},
+    )
+    assert created.status_code == 201, created.text
+    return created.json()["id"]
+
+
+def test_rewrite_uses_custom_lexicon_for_scores(openai_env) -> None:
+    """带 `lexicon_ids` 时 before/after 都用同一套词库。
+
+    判定依据：自定义词条在**改写结果**里命中 → after 分被抬高。若闸门
+    漏传词库上下文，它会以为改写结果很干净而给出更高的降分，与面板分对不上。
+    """
+    client, install = openai_env
+    lid = _make_lexicon(client)
+
+    install(ok(GOOD_REWRITE))
+    plain = client.post("/api/v1/rewrite", json=_payload()).json()["versions"][0]
+    install(ok(GOOD_REWRITE))
+    with_lex = client.post("/api/v1/rewrite", json=_payload(lexicon_ids=[lid])).json()["versions"][
+        0
+    ]
+
+    # GOOD_REWRITE 里含「复购率」：自定义词库把它算成套话 → after 分更高、降幅更小
+    assert with_lex["score_after"] > plain["score_after"]
+    assert with_lex["delta"] > plain["delta"]
+
+
+def test_rewrite_unknown_lexicon_id_is_ignored(openai_env) -> None:
+    """认不出的词库 id 不该让改写 500（DB 里删掉的库比打错的 id 更常见）。"""
+    client, install = openai_env
+    install(ok(GOOD_REWRITE))
+    resp = client.post("/api/v1/rewrite", json=_payload(lexicon_ids=["nosuchid"]))
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["versions"][0]["gate"] == "pass"
+
+
+def test_rewrite_stream_honours_custom_lexicon(openai_env) -> None:
+    """流式路径同样带词库上下文：`score` 事件的 after 分被自定义词条抬高。"""
+    client, install = openai_env
+    lid = _make_lexicon(client)
+
+    install(sse(GOOD_REWRITE))
+    with client.stream("POST", "/api/v1/rewrite/stream", json=_payload()) as resp:
+        plain_raw = "".join(resp.iter_text())
+    install(sse(GOOD_REWRITE))
+    with client.stream("POST", "/api/v1/rewrite/stream", json=_payload(lexicon_ids=[lid])) as resp:
+        lex_raw = "".join(resp.iter_text())
+
+    plain_score = next(d for e, d in _parse_sse(plain_raw) if e == "score")
+    lex_score = next(d for e, d in _parse_sse(lex_raw) if e == "score")
+    assert lex_score["after"] > plain_score["after"]

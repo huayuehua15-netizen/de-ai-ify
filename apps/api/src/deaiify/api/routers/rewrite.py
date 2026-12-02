@@ -3,7 +3,7 @@
 import asyncio
 import json
 import time
-from typing import Any
+from typing import Any, NamedTuple
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,13 +14,28 @@ from deaiify.api.schemas import RewriteRequest, RewriteResponse, RewriteVersionO
 from deaiify.config import get_settings
 from deaiify.db.session import get_session
 from deaiify.engine import analyze
+from deaiify.engine.lexicon import Term
 from deaiify.providers.base import ProviderError
 from deaiify.services import history as history_svc
+from deaiify.services import lexicons as lexicon_svc
 from deaiify.services.providers import resolve_model
 from deaiify.services.rewrite import rewrite_one, stream_rewrite
 from deaiify.services.styles import Style, resolve_style
 
 router = APIRouter()
+
+
+class Prepared(NamedTuple):
+    """一次改写请求解析后的全部上下文。"""
+
+    styles: list[Style]
+    before_score: int
+    lang: str
+    model: str
+    provider: Any
+    extra_terms: list[Term]
+    disabled: set[str]
+    engine_version: str
 
 
 async def _record_history(
@@ -51,13 +66,25 @@ async def _record_history(
         pass
 
 
-async def _prepare(
-    req: RewriteRequest, session: AsyncSession | None = None
-) -> tuple[list[Style], int, str, str, Any]:
-    """公共校验：文本/风格/provider/模型；返回 (styles, before_score, lang, model, provider)。
+async def _lexicon_context(
+    session: AsyncSession | None, refs: list[str]
+) -> tuple[list[Term], set[str]]:
+    """自定义词库 + 内置停用清单；存储故障时降级为纯内置（评分永不因存储 500）。"""
+    if session is None:
+        return [], set()
+    try:
+        return await lexicon_svc.load_terms_by_refs(session, refs)
+    except Exception:  # noqa: BLE001 - 目录是增强项，不能阻断改写
+        return [], set()
+
+
+async def _prepare(req: RewriteRequest, session: AsyncSession | None = None) -> Prepared:
+    """公共校验：文本/风格/provider/模型/词库；返回解析好的上下文。
 
     风格解析：内置优先，其次查自定义风格表（DB 不可用时只剩内置）。
     供应商解析优先级（docs §6.4 扩展）：请求指定的 DB 配置 > DB 默认配置 > .env。
+    词库解析：`lexicon_ids` 同时决定 before 分数、prompt 禁词与闸门重评分——
+    三处必须用同一套词，否则用户看到的「优化后分数」和闸门判的不是一回事。
     """
     settings = get_settings()
     if len(req.text) > settings.max_text_chars:
@@ -84,8 +111,18 @@ async def _prepare(
         name=req.model.name,
         settings=settings,
     )
-    before = analyze(req.text)
-    return styles, before.score, before.lang, model, provider
+    extra, disabled = await _lexicon_context(session, req.lexicon_ids)
+    before = analyze(req.text, extra_terms=extra, disabled=disabled)
+    return Prepared(
+        styles=styles,
+        before_score=before.score,
+        lang=before.lang,
+        model=model,
+        provider=provider,
+        extra_terms=extra,
+        disabled=disabled,
+        engine_version=before.engine_version,
+    )
 
 
 def _outcomes_to_versions(outcomes) -> list[RewriteVersionOut]:
@@ -111,26 +148,28 @@ async def rewrite_endpoint(
     req: RewriteRequest,
     session: AsyncSession | None = Depends(get_session),
 ) -> RewriteResponse:
-    styles, before_score, lang, model, provider = await _prepare(req, session)
+    ctx = await _prepare(req, session)
     outcomes = await asyncio.gather(
         *(
             rewrite_one(
                 req.text,
                 style,
-                lang,
-                provider,
-                model,
-                score_before=before_score,
+                ctx.lang,
+                ctx.provider,
+                ctx.model,
+                score_before=ctx.before_score,
                 use_gate=req.gate,
+                extra_terms=ctx.extra_terms,
+                disabled=ctx.disabled,
             )
-            for style in styles
+            for style in ctx.styles
         )
     )
     for outcome in outcomes:
         await _record_history(
             session,
             req,
-            lang=lang,
+            lang=ctx.lang,
             model=outcome.model,
             style=outcome.style,
             score_before=outcome.score_before,
@@ -138,7 +177,7 @@ async def rewrite_endpoint(
         )
     return RewriteResponse(
         versions=_outcomes_to_versions(outcomes),
-        engine_version=analyze(req.text).engine_version,
+        engine_version=ctx.engine_version,
     )
 
 
@@ -151,27 +190,29 @@ async def rewrite_stream_endpoint(
     req: RewriteRequest,
     session: AsyncSession | None = Depends(get_session),
 ) -> EventSourceResponse:
-    styles, before_score, lang, model, provider = await _prepare(req, session)
+    ctx = await _prepare(req, session)
 
     async def generator():
         started = time.perf_counter()
         yield _sse(
             "start",
-            {"styles": [s.id for s in styles], "before": before_score, "model": model},
+            {"styles": [s.id for s in ctx.styles], "before": ctx.before_score, "model": ctx.model},
         )
         finished = 0
         # 流式按风格顺序执行：并行流会让多路 chunk 交错，客户端解析复杂化（docs §6.1 说明）
-        for style in styles:
+        for style in ctx.styles:
             sid = style.id
             try:
                 async for ev in stream_rewrite(
                     req.text,
                     style,
-                    lang,
-                    provider,
-                    model,
-                    score_before=before_score,
+                    ctx.lang,
+                    ctx.provider,
+                    ctx.model,
+                    score_before=ctx.before_score,
                     use_gate=req.gate,
+                    extra_terms=ctx.extra_terms,
+                    disabled=ctx.disabled,
                 ):
                     yield _sse(ev.kind, ev.data)
                     if ev.kind == "version":
@@ -181,11 +222,11 @@ async def rewrite_stream_endpoint(
                         await _record_history(
                             session,
                             req,
-                            lang=lang,
-                            model=ev.data.get("model") or model,
+                            lang=ctx.lang,
+                            model=ev.data.get("model") or ctx.model,
                             style=sid,
-                            score_before=ev.data.get("before", before_score),
-                            score_after=ev.data.get("after", before_score),
+                            score_before=ev.data.get("before", ctx.before_score),
+                            score_after=ev.data.get("after", ctx.before_score),
                         )
             except ProviderError as exc:
                 yield _sse("error", {"code": exc.code, "message": exc.message, "style": sid})

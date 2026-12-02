@@ -28,11 +28,13 @@ from deaiify.db.session import get_session_factory
 from deaiify.engine import analyze
 from deaiify.providers.base import ProviderError
 from deaiify.services import history as history_svc
+from deaiify.services import lexicons as lexicon_svc
 from deaiify.services.providers import resolve_model
 from deaiify.services.rewrite import rewrite_one
 from deaiify.services.styles import Style
 
 _MAX_JOBS = 20  # 保留最近多少个任务（DB 与内存同步裁剪）
+MAX_JOBS = _MAX_JOBS  # 对外可读名（health 用）
 
 # 进程内正文缓存：job_id → 逐条结果（含 text）。进程退出即消失，符合隐私约定。
 _RESULTS: dict[str, list[dict[str, Any]]] = {}
@@ -201,6 +203,13 @@ async def _run_job(job_id: str, req: BatchRequest, style: Style) -> None:
                 name=req.model.name,
                 settings=settings,
             )
+            # 词库上下文整批共用：50 条各查一次没有意义，且必须批内一致
+            try:
+                extra_terms, disabled = await lexicon_svc.load_terms_by_refs(
+                    session, req.lexicon_ids
+                )
+            except Exception:  # noqa: BLE001 - 目录是增强项，不能阻断整批
+                extra_terms, disabled = [], set()
     except Exception as exc:  # noqa: BLE001 - 整批级失败：无 provider 就无从改写
         message = (
             f"{exc.code}: {exc.message}"
@@ -225,7 +234,7 @@ async def _run_job(job_id: str, req: BatchRequest, style: Style) -> None:
         async with sem:
             row["status"] = "running"
             try:
-                before = analyze(item.text)
+                before = analyze(item.text, extra_terms=extra_terms, disabled=disabled)
                 outcome = await rewrite_one(
                     item.text,
                     style,
@@ -234,6 +243,8 @@ async def _run_job(job_id: str, req: BatchRequest, style: Style) -> None:
                     model,
                     score_before=before.score,
                     use_gate=req.gate,
+                    extra_terms=extra_terms,
+                    disabled=disabled,
                 )
                 row.update(
                     status="ok",

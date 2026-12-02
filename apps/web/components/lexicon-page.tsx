@@ -25,6 +25,7 @@ import {
   fetchLexicons,
   importLexicon,
   setBuiltinDisabled,
+  updateLexicon,
 } from "@/lib/api";
 import type { BuiltinInfo, Lexicon, LexiconTerm, MatchMode } from "@/lib/types";
 
@@ -356,6 +357,7 @@ function LexiconDetail({
   const [layer, setLayer] = useState("cliches");
   const [mode, setMode] = useState<MatchMode>("exact");
   const [adding, setAdding] = useState(false);
+  const [metaOpen, setMetaOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState("");
   const [importFormat, setImportFormat] = useState<"csv" | "json">("csv");
@@ -402,6 +404,9 @@ function LexiconDetail({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setMetaOpen((v) => !v)} className={BTN_GHOST}>
+            {metaOpen ? "收起编辑" : "编辑信息"}
+          </button>
           <button type="button" onClick={() => void handleExport("csv")} className={BTN_GHOST}>
             导出 CSV
           </button>
@@ -425,6 +430,19 @@ function LexiconDetail({
           </button>
         </div>
       </div>
+
+      {/* 元信息编辑（改名 / 描述 / 语言） */}
+      {metaOpen && (
+        <MetaEditor
+          lex={lex}
+          busy={busy}
+          onSaved={async () => {
+            setMetaOpen(false);
+            await onChanged();
+          }}
+          onError={onError}
+        />
+      )}
 
       {/* 导入区 */}
       {importOpen && (
@@ -570,6 +588,90 @@ function LexiconDetail({
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+function MetaEditor({
+  lex,
+  busy,
+  onSaved,
+  onError,
+}: {
+  lex: Lexicon;
+  busy: boolean;
+  onSaved: () => Promise<void>;
+  onError: (msg: string) => void;
+}) {
+  const [name, setName] = useState(lex.name);
+  const [description, setDescription] = useState(lex.description ?? "");
+  const [lang, setLang] = useState(lex.lang);
+  const [saving, setSaving] = useState(false);
+
+  // 三处都没改就不发请求，避免 PATCH 空 body 撞上后端的 invalid_request
+  const dirty =
+    name.trim() !== lex.name ||
+    description.trim() !== (lex.description ?? "") ||
+    lang !== lex.lang;
+
+  const handleSave = async () => {
+    if (!name.trim()) return;
+    setSaving(true);
+    try {
+      await updateLexicon(lex.id, {
+        name: name.trim(),
+        description: description.trim() ? description.trim() : null,
+        lang,
+      });
+      await onSaved();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex min-w-[180px] flex-1 flex-col gap-1">
+          <span className="text-[11px] text-zinc-500">名称</span>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={120}
+            className={`${INPUT} text-xs`}
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] text-zinc-500">语言</span>
+          <select
+            value={lang}
+            onChange={(e) => setLang(e.target.value)}
+            className={`${INPUT} w-auto text-xs`}
+          >
+            <option value="zh">中文</option>
+            <option value="en">英文</option>
+          </select>
+        </label>
+        <button
+          type="button"
+          disabled={!dirty || !name.trim() || saving || busy}
+          onClick={() => void handleSave()}
+          className={BTN_PRIMARY}
+        >
+          {saving ? "保存中…" : "保存"}
+        </button>
+      </div>
+      <label className="flex flex-col gap-1">
+        <span className="text-[11px] text-zinc-500">描述（可选）</span>
+        <input
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="这个词库用来抓什么，如「公司内部黑话」"
+          className={`${INPUT} text-xs`}
+        />
+      </label>
     </div>
   );
 }

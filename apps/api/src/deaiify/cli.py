@@ -6,11 +6,18 @@
     deaiify batch <dir>             批量改写（--out / --concurrency）
     deaiify lex list/add/import/export/disable   词库管理
     deaiify models                  列出各 provider 可达模型
-    deaiify serve                   起 API 服务
-    deaiify doctor                  环境自检
+    deaiify serve                   起 API 服务（--api-docs 挂载 OpenAPI 文档）
+    deaiify doctor                  环境自检（含 ./deaiify.toml 生效情况）
     deaiify version                 版本
 
+配置优先级：CLI 参数 > 环境变量 > .env > ./deaiify.toml > 默认值；
+API key 等敏感项只走环境变量，不读配置文件。
+
 退出码：0 成功 / 1 analyze --strict 且有未处理 findings / 2 配置错误
+
+`--lexicon`（analyze / rewrite / batch）可写词库名或 id，可重复；不给则只用
+内置词库，但内置停用清单照常生效——`lex add` / `lex disable` 写进库的东西
+对 CLI 自己也必须管用，不能只在 Web 上生效。
 """
 
 import asyncio
@@ -22,6 +29,7 @@ from typing import TYPE_CHECKING, Annotated
 import typer
 
 from deaiify import __version__
+from deaiify.api.errors import ApiError
 from deaiify.cli_output import (
     BAND_COLOR,
     SEVERITY_COLOR,
@@ -31,11 +39,12 @@ from deaiify.cli_output import (
     table,
     truncate,
 )
-from deaiify.config import get_settings
+from deaiify.config import TOML_FILENAME, get_settings
 from deaiify.engine import analyze as engine_analyze
 from deaiify.engine.version import ENGINE_VERSION
 
 if TYPE_CHECKING:
+    from deaiify.engine.lexicon import Term
     from deaiify.services.styles import Style
 
 app = typer.Typer(
@@ -85,6 +94,49 @@ def _resolve_style(style_id: str) -> "Style | None":
         return None
 
 
+async def _ensure_schema() -> None:
+    """写库命令前保证表存在。
+
+    API 在 lifespan 里建表（`db/schema.py`），CLI 没有 lifespan：用户第一次用
+    往往不是先起 API，于是全新机器上 `deaiify lex add` 会直接抛
+    `no such table: lexicons`。写库前先跑一次幂等 `create_all` 即可，
+    读库命令（`analyze` / 用内置风格的 `rewrite`）不建表，避免顺手造出一个空库文件。
+    """
+    from deaiify.db.schema import init_schema
+
+    await init_schema()
+
+
+def _lexicon_context(refs: list[str]) -> "tuple[list[Term], set[str]]":
+    """读取自定义词条与内置停用清单，供评分与改写共用。
+
+    与 API 的 `/analyze`、`/rewrite` 走同一个 `load_terms_by_refs`：
+    `lex add` / `lex disable` 写进库的东西必须对 CLI 自己也生效，否则
+    "写入数据库，Web 与 API 共用"就成了一句只对 Web 成立的承诺。
+
+    DB 不可达时降级为纯内置词库；但用户**显式**点名了 `--lexicon` 却加载
+    失败时必须告警——静默降级会让人以为自己加的词条没起作用。
+    """
+    from deaiify.services.lexicons import load_terms_by_refs
+
+    async def _load() -> "tuple[list[Term], set[str]]":
+        from deaiify.db.session import get_session_factory
+
+        async with get_session_factory()() as session:
+            return await load_terms_by_refs(session, refs)
+
+    try:
+        return asyncio.run(_load())
+    except Exception as exc:  # noqa: BLE001 - 词库是增强项，不能挡住评分
+        if refs:
+            typer.secho(
+                f"词库不可用（{type(exc).__name__}: {exc}），本次按内置词库评分",
+                fg=typer.colors.YELLOW,
+                err=True,
+            )
+        return [], set()
+
+
 # ============================================================
 # version / doctor
 # ============================================================
@@ -100,10 +152,18 @@ def version() -> None:
 def doctor() -> None:
     """环境自检：配置摘要与存储连通性（终端侧见 pnpm check:env）。"""
     from deaiify.api.routers.health import check_db, check_redis
+    from deaiify.config import toml_keys
 
     settings = get_settings()
     typer.echo(f"deaiify {__version__} (engine {ENGINE_VERSION})")
     typer.echo(f"env={settings.env} store={settings.store}")
+
+    toml = settings.toml_path()
+    if toml is None:
+        typer.echo(f"config=env/.env（未找到 {TOML_FILENAME}）")
+    else:
+        keys = ", ".join(sorted(toml_keys())) or "（无有效键）"
+        typer.echo(f"config=env > .env > {toml}  [{keys}]")
 
     db = asyncio.run(check_db())
     redis = asyncio.run(check_redis())
@@ -128,6 +188,10 @@ def analyze(
     ] = False,
     lang: Annotated[str, typer.Option(help="auto / zh / en")] = "auto",
     top: Annotated[int, typer.Option(help="最多显示多少条 findings")] = 20,
+    lexicon: Annotated[
+        list[str] | None,
+        typer.Option("--lexicon", "-l", help="自定义词库名或 id（可重复）"),
+    ] = None,
 ) -> None:
     """对文本做 AI 味评分与高亮。"""
     text = _read_text(path)
@@ -135,7 +199,8 @@ def analyze(
         typer.secho("文件为空", fg=typer.colors.RED, err=True)
         raise typer.Exit(EXIT_CONFIG)
 
-    result = engine_analyze(text, lang=lang)
+    extra, disabled = _lexicon_context(list(lexicon or []))
+    result = engine_analyze(text, lang=lang, extra_terms=extra, disabled=disabled)
 
     if json_out:
         emit_json(json.loads(result.model_dump_json()))
@@ -226,6 +291,10 @@ def rewrite(
         str | None, typer.Option("--provider", help="openai/anthropic/ollama")
     ] = None,
     gate: Annotated[bool, typer.Option("--gate/--no-gate", help="是否启用质量闸门")] = True,
+    lexicon: Annotated[
+        list[str] | None,
+        typer.Option("--lexicon", "-l", help="自定义词库名或 id（可重复）"),
+    ] = None,
 ) -> None:
     """改写文本并（默认）走质量闸门重评分。"""
     from deaiify.providers.base import ProviderError
@@ -259,11 +328,20 @@ def rewrite(
         typer.secho(f"{exc.code}: {exc.message}", fg=typer.colors.RED, err=True)
         raise typer.Exit(EXIT_CONFIG) from None
 
-    before = engine_analyze(text)
+    extra, disabled = _lexicon_context(list(lexicon or []))
+    before = engine_analyze(text, extra_terms=extra, disabled=disabled)
 
     async def _run_one() -> tuple[str, int, int, str]:
         outcome = await rewrite_one(
-            text, st, before.lang, prov, model_name, score_before=before.score, use_gate=gate
+            text,
+            st,
+            before.lang,
+            prov,
+            model_name,
+            score_before=before.score,
+            use_gate=gate,
+            extra_terms=extra,
+            disabled=disabled,
         )
         return outcome.text, outcome.score_after, outcome.delta, outcome.gate
 
@@ -273,7 +351,15 @@ def rewrite(
         parts: list[str] = []
         last_after, last_delta, last_gate = before.score, 0, "off"
         async for ev in stream_rewrite(
-            text, st, before.lang, prov, model_name, score_before=before.score, use_gate=gate
+            text,
+            st,
+            before.lang,
+            prov,
+            model_name,
+            score_before=before.score,
+            use_gate=gate,
+            extra_terms=extra,
+            disabled=disabled,
         ):
             if ev.kind == "delta":
                 chunk = ev.data.get("text", "")
@@ -332,6 +418,10 @@ def batch(
     concurrency: Annotated[int, typer.Option("--concurrency", "-c")] = 3,
     model: Annotated[str | None, typer.Option("--model")] = None,
     provider: Annotated[str | None, typer.Option("--provider")] = None,
+    lexicon: Annotated[
+        list[str] | None,
+        typer.Option("--lexicon", "-l", help="自定义词库名或 id（可重复）"),
+    ] = None,
 ) -> None:
     """批量改写目录下的文本文件；单文件失败不阻塞整批。"""
     from deaiify.providers.base import ProviderError
@@ -368,13 +458,14 @@ def batch(
 
     out.mkdir(parents=True, exist_ok=True)
     sem = asyncio.Semaphore(max(1, concurrency))
+    extra, disabled = _lexicon_context(list(lexicon or []))
 
     async def _one(p: Path) -> tuple[str, str, str]:
         """返回 (文件名, 状态, 说明)。"""
         async with sem:
             try:
                 text = p.read_text(encoding="utf-8")
-                before = engine_analyze(text)
+                before = engine_analyze(text, extra_terms=extra, disabled=disabled)
                 oc = await rewrite_one(
                     text,
                     st,
@@ -383,6 +474,8 @@ def batch(
                     model_name,
                     score_before=before.score,
                     use_gate=True,
+                    extra_terms=extra,
+                    disabled=disabled,
                 )
                 (out / f"{p.stem}.{st.id}.txt").write_text(oc.text, encoding="utf-8")
                 return (p.name, "ok", f"{oc.score_before} → {oc.score_after}（{oc.delta:+d}）")
@@ -429,6 +522,97 @@ def lex_list() -> None:
     typer.echo(table(["层", "中文", "英文", "合计"], rows, ["left", "right", "right", "right"]))
 
 
+@lex_app.command("add")
+def lex_add(
+    terms: Annotated[list[str], typer.Argument(help="要添加的词条（可多个）")],
+    lexicon: Annotated[
+        str | None,
+        typer.Option("--lexicon", "-l", help="词库 id 或名称；不给则用/建默认词库 cli"),
+    ] = None,
+    layer: Annotated[
+        str, typer.Option("--layer", help="归属层：cliches/connectives/vague/personal/templates")
+    ] = "cliches",
+    match_mode: Annotated[
+        str, typer.Option("--mode", help="匹配方式：exact / contains / regex")
+    ] = "exact",
+    weight: Annotated[float, typer.Option("--weight", "-w", help="权重 (0, 10]")] = 1.0,
+    replacement: Annotated[
+        str | None, typer.Option("--replacement", "-r", help="建议替换词")
+    ] = None,
+) -> None:
+    """向词库添加词条（写入数据库，Web 与 API 共用）。"""
+    from deaiify.db.session import get_session_factory
+    from deaiify.services.lexicons import add_terms, resolve_lexicon
+
+    payload = [
+        {
+            "term": t,
+            "layer": layer,
+            "match_mode": match_mode,
+            "weight": weight,
+            **({"replacement": replacement} if replacement else {}),
+        }
+        for t in terms
+    ]
+
+    async def _run() -> tuple[str, int]:
+        await _ensure_schema()
+        async with get_session_factory()() as session:
+            lex = await resolve_lexicon(session, lexicon)
+            n = await add_terms(session, lex.id, payload)
+            return lex.name, n
+
+    try:
+        name, n = asyncio.run(_run())
+    except ApiError as exc:
+        typer.secho(f"{exc.code}: {exc.message}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(EXIT_CONFIG) from None
+    except Exception as exc:  # noqa: BLE001 - 存储不可用时给配置错误码
+        typer.secho(f"存储不可用：{type(exc).__name__}: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(EXIT_CONFIG) from None
+
+    typer.secho(f"已向「{name}」添加 {n} 条（层 {layer}，{match_mode}）", fg=typer.colors.GREEN)
+
+
+@lex_app.command("import")
+def lex_import(
+    path: Annotated[Path, typer.Argument(help="CSV 或 JSON 文件")],
+    lexicon: Annotated[
+        str | None,
+        typer.Option("--lexicon", "-l", help="词库 id 或名称；不给则用/建默认词库 cli"),
+    ] = None,
+) -> None:
+    """从 CSV / JSON 导入词条（格式同 API `/lexicons/{id}/import`）。"""
+    from deaiify.db.session import get_session_factory
+    from deaiify.services.lexicons import add_terms, parse_import, resolve_lexicon
+
+    payload = _read_text(path)
+    fmt = "json" if path.suffix.lower() == ".json" else "csv"
+    try:
+        rows = parse_import(payload, fmt)
+    except ApiError as exc:
+        typer.secho(f"{exc.code}: {exc.message}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(EXIT_CONFIG) from None
+
+    async def _run() -> tuple[str, int]:
+        await _ensure_schema()
+        async with get_session_factory()() as session:
+            lex = await resolve_lexicon(session, lexicon)
+            n = await add_terms(session, lex.id, rows)
+            return lex.name, n
+
+    try:
+        name, n = asyncio.run(_run())
+    except ApiError as exc:
+        typer.secho(f"{exc.code}: {exc.message}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(EXIT_CONFIG) from None
+    except Exception as exc:  # noqa: BLE001 - 存储不可用时给配置错误码
+        typer.secho(f"存储不可用：{type(exc).__name__}: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(EXIT_CONFIG) from None
+
+    typer.secho(f"已向「{name}」导入 {n} 条（{fmt}）", fg=typer.colors.GREEN)
+
+
 @lex_app.command("export")
 def lex_export(
     out: Annotated[Path, typer.Option("--out", "-o", help="导出文件路径")],
@@ -466,6 +650,7 @@ def lex_disable(
     from deaiify.services.lexicons import list_disabled, set_disabled
 
     async def _run() -> list[str]:
+        await _ensure_schema()
         async with get_session_factory()() as session:
             return await set_disabled(session, list(terms), not restore)
 
@@ -523,9 +708,24 @@ def serve(
     host: Annotated[str | None, typer.Option("--host", help="监听地址")] = None,
     port: Annotated[int | None, typer.Option("--port", help="端口")] = None,
     reload: Annotated[bool, typer.Option("--reload", help="热重载（开发用）")] = False,
+    api_docs: Annotated[
+        bool,
+        typer.Option("--api-docs/--no-api-docs", help="挂载 OpenAPI 文档（/docs、/openapi.json）"),
+    ] = False,
 ) -> None:
-    """启动 API 服务（等价于 uvicorn deaiify.main:app）。"""
+    """启动 API 服务（等价于 uvicorn deaiify.main:app）。
+
+    文档页默认关闭：生产实例不该把全部 schema 暴露给匿名访问者。开发期用
+    `--api-docs` 打开；`DEAIIFY_API_DOCS=1` 是等价的常驻开关。
+    """
+    import os
+
     import uvicorn
+
+    # 必须在 get_settings() 之前落环境变量：get_settings 带 lru_cache，
+    # 一旦先读了一次就固化 api_docs=False，--api-docs 将静默失效。
+    if api_docs:
+        os.environ["DEAIIFY_API_DOCS"] = "1"
 
     settings = get_settings()
     uvicorn.run(

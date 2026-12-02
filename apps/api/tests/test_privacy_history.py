@@ -142,6 +142,92 @@ def test_optin_mode_stores_text(monkeypatch: pytest.MonkeyPatch, db_client) -> N
         registry._INSTANCES.clear()
 
 
+def test_clear_history_vacuums_sqlite(db_client) -> None:
+    """一键清除要连文件里的空闲页一起收掉（SQLite 下补 VACUUM）。
+
+    只断言 freelist 归零：这是「原文是否可能残留在空闲页」的直接指标，
+    比对比文件大小稳定（页大小/预分配会让文件大小不线性变化）。
+    """
+    from sqlalchemy import text
+
+    from deaiify.services.history import clear_history
+
+    async def _fill_and_clear() -> tuple[int, int]:
+        from deaiify.db.session import get_session_factory
+
+        async with get_session_factory()() as session:
+            for i in range(3):
+                session.add(
+                    RewriteHistory(
+                        id=f"row{i}",
+                        text_hash="h" * 64,
+                        text_len=1000,
+                        lang="zh",
+                        style="natural",
+                        model="m",
+                        score_before=50,
+                        score_after=20,
+                        stored_text="敏感原文" * 500,
+                    )
+                )
+            await session.commit()
+            before = (await session.execute(text("PRAGMA freelist_count"))).scalar()
+            await clear_history(session)
+            after = (await session.execute(text("PRAGMA freelist_count"))).scalar()
+            return int(before or 0), int(after or 0)
+
+    before, after = run_async(_fill_and_clear())
+    assert after == 0  # VACUUM 后没有遗留空闲页
+    assert run_async(query_all(RewriteHistory)) == []
+    _ = before
+
+
+def test_startup_purges_expired_history(db_client) -> None:
+    """启动钩子要把过期历史清掉（optin + TTL 场景承诺的兑现点）。"""
+    from datetime import UTC, datetime, timedelta
+
+    from deaiify.main import _purge_expired_history
+
+    async def _seed() -> None:
+        from deaiify.db.session import get_session_factory
+
+        async with get_session_factory()() as session:
+            session.add(
+                RewriteHistory(
+                    id="expired1",
+                    text_hash="e" * 64,
+                    text_len=10,
+                    lang="zh",
+                    style="natural",
+                    model="m",
+                    score_before=50,
+                    score_after=20,
+                    stored_text="过期原文",
+                    expires_at=datetime.now(UTC) - timedelta(days=1),
+                )
+            )
+            session.add(
+                RewriteHistory(
+                    id="fresh1",
+                    text_hash="f" * 64,
+                    text_len=10,
+                    lang="zh",
+                    style="natural",
+                    model="m",
+                    score_before=50,
+                    score_after=20,
+                    stored_text="未过期原文",
+                    expires_at=datetime.now(UTC) + timedelta(days=1),
+                )
+            )
+            await session.commit()
+
+    run_async(_seed())
+    run_async(_purge_expired_history())
+    rows = run_async(query_all(RewriteHistory))
+    assert [r.id for r in rows] == ["fresh1"]
+
+
 def test_clear_history_endpoint(rewrite_env: TestClient) -> None:
     _rewrite(rewrite_env)
     _rewrite(rewrite_env, styles=["concise"])

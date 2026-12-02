@@ -20,6 +20,7 @@ import {
   MAX_TEXT_CHARS as FALLBACK_MAX_CHARS,
   analyze,
   fetchHealth,
+  fetchLexicons,
   fetchProviderConfigs,
   fetchStyles,
 } from "@/lib/api";
@@ -27,6 +28,7 @@ import { openRewriteStream } from "@/lib/sse";
 import type {
   AnalysisResult,
   Finding,
+  Lexicon,
   ProviderConfig,
   RewriteVersion,
   StyleOut,
@@ -68,6 +70,17 @@ export function Workspace() {
   const analyzeAbort = useRef<AbortController | null>(null);
   /** 字数上限：初值用兜底常量，拿到 /health 后替换为服务端真实配置 */
   const [maxChars, setMaxChars] = useState<number>(FALLBACK_MAX_CHARS);
+  /** 隐私模式（never | optin）：只有 optin 才显示「保存这次原文」勾选（docs §8.2） */
+  const [storeMode, setStoreMode] = useState<string>("never");
+  /** 本次改写是否落原文（仅 optin 生效；默认不勾） */
+  const [storeOptIn, setStoreOptIn] = useState(false);
+
+  /* —— 自定义词库（M4）——
+     不选就只用内置词库；内置停用清单是全局开关，不需要在这里体现。
+     `/lexicon` 页建好的词库在这里可勾选，且同一次评分的 before 分与闸门
+     重评分用的是同一套词——否则用户会看到"选了词库但分数没变"。 */
+  const [lexicons, setLexicons] = useState<Lexicon[]>([]);
+  const [selectedLexicons, setSelectedLexicons] = useState<string[]>([]);
 
   /* —— 目录（风格 / 模型）—— */
   const [styles, setStyles] = useState<StyleOut[]>([]);
@@ -133,7 +146,22 @@ export function Workspace() {
     };
   }, []);
 
-  /* —— 字数上限：以后端配置为准（DEAIIFY_MAX_TEXT_CHARS 可改） —— */
+  /* 词库列表：失败静默（词库是增强项，不该挡住评分与改写） */
+  useEffect(() => {
+    let cancelled = false;
+    fetchLexicons()
+      .then((list) => {
+        if (!cancelled) setLexicons(list);
+      })
+      .catch(() => {
+        // 忽略：拿不到就只剩内置词库
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /* —— 字数上限与隐私模式：以后端配置为准（DEAIIFY_MAX_TEXT_CHARS / DEAIIFY_STORE） —— */
   useEffect(() => {
     let cancelled = false;
     fetchHealth()
@@ -141,6 +169,8 @@ export function Workspace() {
         if (cancelled) return;
         const limit = h.limits?.max_text_chars;
         if (typeof limit === "number" && limit > 0) setMaxChars(limit);
+        // 拿得到 store_mode 才可能显示勾选；拿不到就按 never 处理（保守）
+        if (typeof h.store_mode === "string") setStoreMode(h.store_mode);
       })
       .catch(() => {
         // 拿不到就沿用兜底值，不影响评分
@@ -168,7 +198,7 @@ export function Workspace() {
       const ctrl = new AbortController();
       analyzeAbort.current = ctrl;
       setAnalyzing(true);
-      analyze(text, { signal: ctrl.signal })
+      analyze(text, { signal: ctrl.signal, lexiconIds: selectedLexicons })
         .then((res) => {
           if (ctrl.signal.aborted) return;
           setAnalysis(res);
@@ -188,7 +218,7 @@ export function Workspace() {
         });
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [text, maxChars]);
+  }, [text, maxChars, selectedLexicons]);
 
   /** 清空文本时同步复位评分状态（由 onChange 触发，非 effect）。 */
   const resetAnalysis = useCallback(() => {
@@ -240,6 +270,10 @@ export function Workspace() {
             provider_config_id: selectedConfigId,
           },
           gate: true,
+          // 词库：与评分同源，保证「优化后的分」和面板上的分是同一套标准
+          lexicon_ids: selectedLexicons,
+          // 隐私：只有 optin 模式且用户勾选时才落原文（docs §8.2）
+          store: storeMode === "optin" && storeOptIn,
         },
         {
           onEvent: ({ event, data }) => {
@@ -316,7 +350,17 @@ export function Workspace() {
     } finally {
       if (!ctrl.signal.aborted) setStreaming(false);
     }
-  }, [canRewrite, activeConfig, selectedConfigId, selectedModel, selectedStyles, text]);
+  }, [
+    canRewrite,
+    activeConfig,
+    selectedConfigId,
+    selectedModel,
+    selectedStyles,
+    text,
+    storeMode,
+    storeOptIn,
+    selectedLexicons,
+  ]);
 
   /* Ctrl/Cmd + Enter 触发改写 */
   useEffect(() => {
@@ -362,6 +406,12 @@ export function Workspace() {
     );
   };
 
+  const toggleLexicon = (id: string) => {
+    setSelectedLexicons((prev) =>
+      prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id],
+    );
+  };
+
   return (
     <div className="flex min-h-dvh flex-col bg-background">
       {/* 顶栏：左=风格多选 / 右=隐私·模型·主操作 */}
@@ -400,17 +450,62 @@ export function Workspace() {
             </div>
           </div>
 
+          {/* 词库组：只在用户建过词库时出现（内置停用清单是全局开关，不在这选） */}
+          {lexicons.length > 0 && (
+            <div className="flex items-center gap-2">
+              <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                词库
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {lexicons.map((lex) => {
+                  const on = selectedLexicons.includes(lex.id);
+                  return (
+                    <button
+                      key={lex.id}
+                      type="button"
+                      title={lex.description ?? `${lex.terms.length} 条词条`}
+                      aria-pressed={on}
+                      onClick={() => toggleLexicon(lex.id)}
+                      className={`rounded-full border px-2.5 py-1 text-xs transition-all ${
+                        on
+                          ? "border-sky-600 bg-sky-600 font-medium text-white shadow-sm dark:border-sky-400 dark:bg-sky-400 dark:text-sky-950"
+                          : "border-dashed border-zinc-300 bg-white text-zinc-500 hover:border-zinc-400 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:bg-zinc-800"
+                      }`}
+                    >
+                      {lex.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* 右侧操作组 */}
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <span
-              title="评分纯本地完成；原文默认不写入数据库"
-              className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/60 px-2.5 py-1 text-[11px] text-emerald-700 sm:inline-flex dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400"
-            >
-              <svg viewBox="0 0 16 16" className="h-3 w-3" fill="currentColor" aria-hidden>
-                <path d="M8 1a3.5 3.5 0 0 0-3.5 3.5V7H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1h-.5V4.5A3.5 3.5 0 0 0 8 1Zm2 6H6V4.5a2 2 0 1 1 4 0V7Z" />
-              </svg>
-              原文不保存
-            </span>
+            {storeMode === "optin" ? (
+              <label
+                title="后端已开启 optin；勾选后本次改写的原文会写入历史，并按 DEAIIFY_HISTORY_TTL_DAYS 过期"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50/60 px-2.5 py-1 text-[11px] text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-400"
+              >
+                <input
+                  type="checkbox"
+                  checked={storeOptIn}
+                  onChange={(e) => setStoreOptIn(e.target.checked)}
+                  className="h-3 w-3 accent-amber-600"
+                />
+                保存这次原文
+              </label>
+            ) : (
+              <span
+                title="评分纯本地完成；原文默认不写入数据库"
+                className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/60 px-2.5 py-1 text-[11px] text-emerald-700 sm:inline-flex dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400"
+              >
+                <svg viewBox="0 0 16 16" className="h-3 w-3" fill="currentColor" aria-hidden>
+                  <path d="M8 1a3.5 3.5 0 0 0-3.5 3.5V7H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1h-.5V4.5A3.5 3.5 0 0 0 8 1Zm2 6H6V4.5a2 2 0 1 1 4 0V7Z" />
+                </svg>
+                原文不保存
+              </span>
+            )}
             <a
               href="/batch"
               className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-600 transition-colors hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"

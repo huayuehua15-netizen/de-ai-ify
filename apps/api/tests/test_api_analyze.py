@@ -91,8 +91,10 @@ def test_styles_endpoint(client: TestClient) -> None:
     assert ids == {"natural", "concise", "academic", "business", "social"}
 
 
-def test_openapi_document(client: TestClient) -> None:
-    spec = client.get("/openapi.json").json()
+def test_openapi_document(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEAIIFY_API_DOCS", "1")
+    get_settings.cache_clear()
+    spec = TestClient(create_app()).get("/openapi.json").json()
     paths = spec["paths"]
     for p in (
         "/api/v1/analyze",
@@ -103,3 +105,9 @@ def test_openapi_document(client: TestClient) -> None:
         "/api/v1/health",
     ):
         assert p in paths, f"缺少端点 {p}"
+
+
+def test_openapi_closed_by_default(client: TestClient) -> None:
+    """文档默认关闭（docs §11：`serve --api-docs` 才开），匿名访问拿不到 schema。"""
+    assert client.get("/openapi.json").status_code == 404
+    assert client.get("/docs").status_code == 404

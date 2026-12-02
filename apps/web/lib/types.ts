@@ -1,6 +1,9 @@
 /**
  * API 契约类型（与 apps/api/src/deaiify/api/schemas.py、engine/models.py 对齐）。
- * 后端 OpenAPI 文档：http://127.0.0.1:8000/docs
+ *
+ * 手写而非从 OpenAPI 生成（`openapi-typescript` 未落地，见 docs §7.1）；契约由后端
+ * 测试与 Playwright e2e 保证。OpenAPI 文档页默认关闭，需要时用
+ * `deaiify serve --api-docs` 或 `DEAIIFY_API_DOCS=1` 打开。
  */
 
 export type Band = "natural" | "mild" | "obvious" | "heavy";
@@ -126,6 +129,10 @@ export interface HealthData {
   db: { status: string; dialect?: string; detail?: string };
   redis: { status: string; detail?: string };
   providers: ProvidersHealth;
+  /** 批量任务正文只存进程内存（docs §6.5），in_memory 为当前缓存条数 */
+  batch?: { in_memory: number; max_jobs: number };
+  /** `never` | `optin`：只有 optin 时「保存这次原文」勾选才有意义（docs §8.2） */
+  store_mode?: string;
   limits: { max_text_chars: number; batch_concurrency: number };
   time: number;
 }

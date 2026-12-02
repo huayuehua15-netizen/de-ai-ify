@@ -22,7 +22,7 @@ export default function Home() {
         <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-zinc-500">
           <span>MIT License · 隐私模式：评分纯本地，默认不保存原文</span>
           <span>
-            API 文档：<code className="font-mono">http://127.0.0.1:8000/docs</code>
+            API 文档默认关闭（<code className="font-mono">deaiify serve --api-docs</code> 打开）
           </span>
         </div>
       </footer>

@@ -147,7 +147,13 @@ async def get_lexicon(lexicon_id: str, session: AsyncSession = Depends(get_sessi
 async def update_lexicon(
     lexicon_id: str, body: LexiconPatchIn, session: AsyncSession = Depends(get_session)
 ) -> LexiconOut:
-    patch = {k: v for k, v in body.model_dump().items() if v is not None}
+    # exclude_unset 而不是"滤掉 None"：显式传 "description": null 表示**清空**描述，
+    # 若按 None 过滤就没法把已有描述删掉（前端「编辑信息」保存空描述会静默无效）。
+    patch = body.model_dump(exclude_unset=True)
+    # name / lang 传 null 无意义（NOT NULL 列），丢了当作没传；description 允许 null。
+    for key in ("name", "lang"):
+        if key in patch and patch[key] is None:
+            patch.pop(key)
     if not patch:
         raise ApiError("invalid_request", "没有可更新的字段", 400)
     return _out(await svc.update_lexicon(session, lexicon_id, patch))

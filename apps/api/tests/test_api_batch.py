@@ -342,3 +342,37 @@ def test_batch_concurrency_respected(batch_client, monkeypatch) -> None:
     row = asyncio.run(read())
     assert row is not None
     assert row.done == 4
+
+
+def test_batch_uses_custom_lexicon(batch_client) -> None:
+    """`lexicon_ids` 在批量路径同样生效：逐条 before 分按自定义词库算。
+
+    批量的词库上下文是**整批共用**的（只查一次库），所以这里只需确认它
+    真的被传到了每条的评分里——否则用户在 `/batch` 页选词库会毫无反应。
+
+    载体的正文必须是「本来就干净」的：`ORIGINAL` 的 cliche 维度已经顶到
+    100，再加词条也加不动分，测不出差异。
+    """
+    clean = "这条路走通了，复购率还行，明年接着冲。"
+    client, _ = batch_client("复购率还行。")
+    lid = client.post(
+        "/api/v1/lexicons",
+        json={"name": "财报黑话", "terms": [{"term": "复购率", "layer": "cliches"}]},
+    ).json()["id"]
+
+    def body(**extra) -> dict:
+        return {
+            "items": [{"text": clean, "title": "第1篇"}],
+            "styles": ["natural"],
+            "model": {"provider": "openai", "name": "gpt-test"},
+            "gate": False,
+            **extra,
+        }
+
+    plain = _wait_done(client, client.post("/api/v1/batch", json=body()).json()["job_id"])
+    with_lex = _wait_done(
+        client, client.post("/api/v1/batch", json=body(lexicon_ids=[lid])).json()["job_id"]
+    )
+
+    assert plain["items"][0]["score_before"] is not None
+    assert with_lex["items"][0]["score_before"] > plain["items"][0]["score_before"]

@@ -33,6 +33,11 @@ class RewriteRequest(BaseModel):
     styles: list[str] = Field(default_factory=lambda: ["natural"], min_length=1, max_length=6)
     model: ModelChoice = Field(default_factory=ModelChoice)
     gate: bool = Field(default=True, description="质量闸门（docs §6.3）")
+    lexicon_ids: list[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description="启用的自定义词库 id（M4；DB 不可达时自动忽略并用内置词库）",
+    )
     store: bool = Field(
         default=False,
         description="本次是否保存原文到历史（仅 DEAIIFY_STORE=optin 时生效，docs §8.2）",
@@ -102,6 +107,11 @@ class BatchRequest(BaseModel):
     styles: list[str] = Field(default_factory=lambda: ["natural"], min_length=1, max_length=1)
     model: ModelChoice = Field(default_factory=ModelChoice)
     gate: bool = Field(default=True, description="质量闸门（docs §6.3）")
+    lexicon_ids: list[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description="启用的自定义词库 id（M4；DB 不可达时自动忽略并用内置词库）",
+    )
 
 
 class BatchItemOut(BaseModel):

@@ -78,4 +78,12 @@ test.describe("隐私：never 模式不留原文", () => {
     await page.goto("/history");
     await expect(page.locator("body")).toContainText(/隐私模式|看不到原文是设计如此/);
   });
+
+  test("never 模式下工作台不给「保存这次原文」的假开关", async ({ page }) => {
+    // 后端 store_mode=never 时勾了也不会存，那就不能显示这个勾选框——
+    // 一个点了没用的隐私开关比没有开关更糟。optin 时才出现（docs §8.2）。
+    await page.goto("/");
+    await expect(page.getByText("原文不保存")).toBeVisible();
+    await expect(page.getByLabel("保存这次原文")).toHaveCount(0);
+  });
 });

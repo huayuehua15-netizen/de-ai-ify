@@ -93,6 +93,17 @@ async def check_providers() -> dict[str, object]:
     }
 
 
+def check_batch() -> dict[str, int]:
+    """批量任务只在进程内存里保留正文（docs §6.5），这里只报数量。
+
+    运维需要知道「重启会不会丢结果」——答案是丢，因此把缓存占用显式暴露出来，
+    而不是让用户对着一个永远 running 的任务猜。
+    """
+    from deaiify.services import batch as batch_svc
+
+    return {"in_memory": batch_svc.in_memory_jobs(), "max_jobs": batch_svc.MAX_JOBS}
+
+
 @router.get("/health", summary="服务健康")
 async def health() -> dict:
     settings = get_settings()
@@ -105,6 +116,10 @@ async def health() -> dict:
         "db": await check_db(),
         "redis": await check_redis(),
         "providers": await check_providers(),
+        "batch": check_batch(),
+        # 前端据此决定是否显示「保存这次原文」勾选：never 模式下勾了也不会存，
+        # 不告诉前端就等于提供一个骗人的开关（docs §8.2）。
+        "store_mode": settings.store,
         "limits": {
             # 前端据此显示字数提示，避免硬编码与 DEAIIFY_MAX_TEXT_CHARS 不同步
             "max_text_chars": settings.max_text_chars,

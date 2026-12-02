@@ -1,0 +1,36 @@
+# de-ai-ify 项目级配置（可选）
+#
+# 优先级（高 → 低，见 docs/DEVELOPMENT.md §11）：
+#     CLI 参数 > 环境变量 > .env > ./deaiify.toml > 默认值
+#
+# 位置：放在**当前工作目录**下，文件名固定 deaiify.toml（不向上递归查找）。
+# 形状：推荐用 [deaiify] 段；裸键写在文件根上同样生效。
+# 校验：只认 Settings 里存在的字段名，其余键静默忽略；`deaiify doctor` 会打印
+#       实际生效的键。
+#
+# 敏感项不落配置文件 —— api_key / openai_api_key / anthropic_api_key /
+# database_url / redis_url 即使写在这里也不会被读取，只走环境变量或 .env。
+
+[deaiify]
+# 运行
+# env = "dev"
+# host = "127.0.0.1"
+# port = 8000
+# api_docs = false          # true = 挂载 /docs、/redoc、/openapi.json
+
+# 模型默认值（改写功能用；评分不需要模型）
+# default_provider = "openai"      # openai / anthropic / ollama
+# default_model = ""
+# ollama_base_url = "http://127.0.0.1:11434"
+# openai_base_url = "https://api.example.com/v1"
+
+# 引擎
+# max_text_chars = 20000
+# batch_concurrency = 3
+# rewrite_timeout_s = 120
+
+# 限流与隐私
+# rate_limit_per_min = 60
+# store = "never"           # never | optin
+# history_ttl_days = 30     # 仅 optin 模式
+# history_purge_interval_s = 3600   # 过期历史清理周期；0 = 只在启动时清一次

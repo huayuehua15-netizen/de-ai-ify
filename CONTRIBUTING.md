@@ -34,13 +34,14 @@ pnpm dev          # API :8000 + Web :3000
 ## 提交前必跑
 
 ```powershell
-pnpm lint          # ruff + eslint
-pnpm test          # pytest（含 corpus 回归）
+pnpm lint              # ruff check + eslint
+pnpm format:check      # ruff format --check（CI 会跑，不许跳过）
+pnpm test              # pytest（含 corpus 回归）
 pnpm --filter web exec tsc --noEmit
-pnpm --filter web test    # vitest
+pnpm --filter web test # vitest
 ```
 
-**四项全绿才能提 PR。** CI 会跑同样的检查。
+**五项全绿才能提 PR。** CI 会跑同样的检查；`ruff format` 只想改不检查时用 `pnpm format:api`。
 
 ## 分支与提交约定
 

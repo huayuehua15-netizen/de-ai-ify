@@ -16,9 +16,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import Link from "next/link";
 
-import { ApiError, createBatch, fetchBatchJob, fetchProviderConfigs, fetchStyles } from "@/lib/api";
+import { ApiError, createBatch, fetchBatchJob, fetchLexicons, fetchProviderConfigs, fetchStyles } from "@/lib/api";
 import { makeDraft, splitDrafts, type DraftItem } from "@/lib/batch-split";
-import type { BatchItemOut, BatchJobOut, ProviderConfig, StyleOut } from "@/lib/types";
+import type { BatchItemOut, BatchJobOut, Lexicon, ProviderConfig, StyleOut } from "@/lib/types";
 
 const BTN_GHOST =
   "rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-600 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-900";
@@ -53,6 +53,9 @@ export function BatchPage() {
   const [configId, setConfigId] = useState<string>("");
   const [drafts, setDrafts] = useState<DraftItem[]>([]);
   const [raw, setRaw] = useState("");
+  const [lexicons, setLexicons] = useState<Lexicon[]>([]);
+  /** 整批共用的自定义词库（docs §6.5：批内必须一致，否则 before 分不可比） */
+  const [lexiconIds, setLexiconIds] = useState<string[]>([]);
   const [job, setJob] = useState<BatchJobOut | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,11 +71,12 @@ export function BatchPage() {
   /* —— 初始化：风格 + 供应商；URL 里带 job 就续看 —— */
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([fetchStyles(), fetchProviderConfigs()])
-      .then(([s, c]) => {
+    void Promise.all([fetchStyles(), fetchProviderConfigs(), fetchLexicons()])
+      .then(([s, c, lex]) => {
         if (cancelled) return;
         setStyles(s);
         setConfigs(c);
+        setLexicons(lex);
         const def = c.find((x) => x.is_default && x.enabled) ?? c.find((x) => x.enabled);
         if (def && !configId) setConfigId(def.id);
         if (s.length > 0 && !s.some((x) => x.id === styleId)) setStyleId(s[0].id);
@@ -168,6 +172,7 @@ export function BatchPage() {
           provider_config_id: configId || null,
         },
         gate: true,
+        lexicon_ids: lexiconIds,
       });
       setJob(created);
       const url = new URL(window.location.href);
@@ -178,7 +183,7 @@ export function BatchPage() {
     } finally {
       setSubmitting(false);
     }
-  }, [drafts, styleId, activeConfig, configId]);
+  }, [drafts, styleId, activeConfig, configId, lexiconIds]);
 
   const toggleExpand = useCallback((index: number) => {
     setExpanded((prev) => {
@@ -269,6 +274,38 @@ export function BatchPage() {
                 ))}
               </select>
             </label>
+            {lexicons.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <span className="text-xs text-zinc-500">词库（整批共用）</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {lexicons.map((lex) => {
+                    const on = lexiconIds.includes(lex.id);
+                    return (
+                      <button
+                        key={lex.id}
+                        type="button"
+                        aria-pressed={on}
+                        title={lex.description ?? `${lex.terms.length} 条词条`}
+                        onClick={() =>
+                          setLexiconIds((prev) =>
+                            prev.includes(lex.id)
+                              ? prev.filter((x) => x !== lex.id)
+                              : [...prev, lex.id],
+                          )
+                        }
+                        className={`rounded-full border px-2.5 py-1 text-xs transition-all ${
+                          on
+                            ? "border-sky-600 bg-sky-600 font-medium text-white dark:border-sky-400 dark:bg-sky-400 dark:text-sky-950"
+                            : "border-dashed border-zinc-300 bg-white text-zinc-500 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400"
+                        }`}
+                      >
+                        {lex.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <span className="ml-auto text-xs text-zinc-500">
               已解析 <strong>{drafts.length}</strong> 段 · 共{" "}
               <strong>{totalChars.toLocaleString()}</strong> 字

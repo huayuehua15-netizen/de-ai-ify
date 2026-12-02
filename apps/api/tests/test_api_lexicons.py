@@ -54,6 +54,36 @@ def test_get_patch_delete(db_client: TestClient) -> None:
     assert run_async(query_all(Lexicon)) == []
 
 
+def test_patch_clears_description_with_explicit_null(db_client: TestClient) -> None:
+    created = _create(db_client, description="公司内部黑话")
+    lid = created["id"]
+    assert created["description"] == "公司内部黑话"
+
+    # "description": null 是「清空」，不能被当成「没传」而静默忽略
+    resp = db_client.patch(f"/api/v1/lexicons/{lid}", json={"description": None})
+    assert resp.status_code == 200
+    assert resp.json()["description"] is None
+
+    # 只传 null 的 name / lang 无意义，视为没传 → 无字段可更新
+    resp = db_client.patch(f"/api/v1/lexicons/{lid}", json={"name": None})
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "invalid_request"
+
+
+def test_patch_lang_and_description(db_client: TestClient) -> None:
+    created = _create(db_client)
+    lid = created["id"]
+
+    resp = db_client.patch(
+        f"/api/v1/lexicons/{lid}", json={"lang": "en", "description": "英文词库"}
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["lang"] == "en"
+    assert body["description"] == "英文词库"
+    assert body["name"] == "公司黑话"  # 未传的字段不动
+
+
 def test_not_found_error_shape(db_client: TestClient) -> None:
     resp = db_client.get("/api/v1/lexicons/nope")
     assert resp.status_code == 404

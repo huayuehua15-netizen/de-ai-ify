@@ -77,6 +77,8 @@ services:
       DEAIIFY_OPENAI_BASE_URL: ${DEAIIFY_OPENAI_BASE_URL:-}
       DEAIIFY_ANTHROPIC_API_KEY: ${DEAIIFY_ANTHROPIC_API_KEY:-}
       DEAIIFY_DEFAULT_MODEL: ${DEAIIFY_DEFAULT_MODEL:-}
+      # OpenAPI 文档页：默认关闭（/docs 404）。只在受信网络里临时打开排障。
+      DEAIIFY_API_DOCS: ${DEAIIFY_API_DOCS:-0}
       # 密钥加密主密钥：留空则容器内自动生成并落盘到 deaiify-data 卷
       # （重建容器仍可用；删除卷则旧 key 解不开）。多副本/迁移机器时务必显式设置。
       DEAIIFY_SECRET_KEY: ${DEAIIFY_SECRET_KEY:-}

@@ -28,6 +28,25 @@ def test_health_shape() -> None:
     limits = data["limits"]
     assert limits["max_text_chars"] == 20000
     assert isinstance(limits["batch_concurrency"], int)
+    # 批量任务正文只存进程内存：把缓存占用报出来，让「重启会丢」可见
+    assert isinstance(data["batch"]["in_memory"], int)
+    assert data["batch"]["max_jobs"] == 20
+    # 隐私模式：前端据此决定是否显示「保存这次原文」勾选（docs §8.2）
+    assert data["store_mode"] in {"never", "optin"}
+
+
+def test_health_reports_store_mode(db_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """optin 时 /health 必须如实报 optin，否则前端不会给「保存这次原文」的入口。"""
+    from deaiify.config import get_settings
+
+    monkeypatch.setenv("DEAIIFY_STORE", "optin")
+    get_settings.cache_clear()
+    try:
+        data = db_client.get("/api/v1/health").json()
+        assert data["store_mode"] == "optin"
+    finally:
+        monkeypatch.delenv("DEAIIFY_STORE", raising=False)
+        get_settings.cache_clear()
 
 
 def test_health_providers_none_when_unconfigured(monkeypatch: pytest.MonkeyPatch) -> None:

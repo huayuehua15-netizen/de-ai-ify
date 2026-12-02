@@ -14,6 +14,7 @@ from pathlib import Path
 
 from deaiify.config import get_settings
 from deaiify.engine import analyze
+from deaiify.engine.lexicon import Term
 from deaiify.providers.base import ModelProvider, ModelRequest
 from deaiify.services.styles import Style
 
@@ -112,14 +113,26 @@ def forbidden_terms(lang: str, extra: list[str] | None = None) -> list[str]:
     return unique[:_MAX_FORBIDDEN]
 
 
+def custom_forbidden(extra_terms: list[Term] | None) -> list[str]:
+    """自定义词库里属于套话/空泛层的词条 → 追加进 prompt 禁词表。
+
+    只取这两层：其他层（连接词、句式、口语）的词条是"别这么写"的统计信号，
+    当成禁词逐字避开会把正常中文也一起禁掉。
+    """
+    if not extra_terms:
+        return []
+    return [t.text for t in extra_terms if t.layer in ("cliches", "vague")]
+
+
 def build_messages(
     text: str,
     style: Style,
     lang: str,
     *,
     extra_feedback: str = "",
+    extra_terms: list[Term] | None = None,
 ) -> list[dict[str, str]]:
-    forbidden = "\n".join(f"- {t}" for t in forbidden_terms(lang))
+    forbidden = "\n".join(f"- {t}" for t in forbidden_terms(lang, custom_forbidden(extra_terms)))
     system = _SYSTEM_TMPL.format(
         lang_label="中文" if lang == "zh" else "英文",
         forbidden=forbidden,
@@ -145,8 +158,16 @@ def extract_anchors(text: str) -> set[str]:
     return numbers | proper
 
 
-def evaluate_gate(original: str, rewritten: str, score_before: int) -> GateVerdict:
-    after = analyze(rewritten).score
+def evaluate_gate(
+    original: str,
+    rewritten: str,
+    score_before: int,
+    *,
+    extra_terms: list[Term] | None = None,
+    disabled: set[str] | None = None,
+) -> GateVerdict:
+    """闸门重评分。词库上下文必须与评分侧一致，否则闸门量的是另一套标准。"""
+    after = analyze(rewritten, extra_terms=extra_terms, disabled=disabled).score
     delta = after - score_before
 
     missing = extract_anchors(original) - extract_anchors(rewritten)
@@ -172,10 +193,13 @@ def _model_request(
     model: str,
     *,
     extra_feedback: str = "",
+    extra_terms: list[Term] | None = None,
 ) -> ModelRequest:
     settings = get_settings()
     return ModelRequest(
-        messages=build_messages(text, style, lang, extra_feedback=extra_feedback),
+        messages=build_messages(
+            text, style, lang, extra_feedback=extra_feedback, extra_terms=extra_terms
+        ),
         model=model,
         timeout=settings.rewrite_timeout_s,
     )
@@ -190,9 +214,16 @@ async def rewrite_one(
     *,
     score_before: int,
     use_gate: bool,
+    extra_terms: list[Term] | None = None,
+    disabled: set[str] | None = None,
 ) -> RewriteOutcome:
-    """非流式改写（并行风格请求由路由层 gather）。"""
-    req = _model_request(text, style, lang, model)
+    """非流式改写（并行风格请求由路由层 gather）。
+
+    `extra_terms` / `disabled` 是自定义词库与内置停用清单：既进 prompt 的禁词表，
+    也进闸门的重评分，保证「优化后的分」和用户自己在评测面板看到的分是同一套标准。
+    """
+    gate_ctx = {"extra_terms": extra_terms, "disabled": disabled}
+    req = _model_request(text, style, lang, model, extra_terms=extra_terms)
     rewritten, usage = await provider.complete(req)
 
     gate: GateStatus = "off"
@@ -200,16 +231,18 @@ async def rewrite_one(
     attempts = 1
     verdict: GateVerdict | None = None
     if use_gate:
-        verdict = evaluate_gate(text, rewritten, score_before)
+        verdict = evaluate_gate(text, rewritten, score_before, **gate_ctx)
         if verdict.status == "fail":
             # 自动重试一次，注入失败原因（docs §6.3）
             attempts = 2
             retry_hint = (
                 f"你上一次的改写未通过校验，原因：{verdict.reason}。请修正该问题后重新输出全文。"
             )
-            req2 = _model_request(text, style, lang, model, extra_feedback=retry_hint)
+            req2 = _model_request(
+                text, style, lang, model, extra_feedback=retry_hint, extra_terms=extra_terms
+            )
             rewritten, usage = await provider.complete(req2)
-            verdict = evaluate_gate(text, rewritten, score_before)
+            verdict = evaluate_gate(text, rewritten, score_before, **gate_ctx)
         gate = verdict.status
         reason = verdict.reason
 
@@ -244,12 +277,17 @@ async def stream_rewrite(
     *,
     score_before: int,
     use_gate: bool,
+    extra_terms: list[Term] | None = None,
+    disabled: set[str] | None = None,
 ) -> AsyncIterator[StreamEvent]:
     """流式改写：delta 实时下发；闸门失败自动重试 1 次（先发 retry 让客户端重置缓冲）。"""
+    gate_ctx = {"extra_terms": extra_terms, "disabled": disabled}
     feedback = ""
     attempts = 1
     for attempt in (1, 2):
-        req = _model_request(text, style, lang, model, extra_feedback=feedback)
+        req = _model_request(
+            text, style, lang, model, extra_feedback=feedback, extra_terms=extra_terms
+        )
         parts: list[str] = []
         async for chunk in provider.stream(req):
             parts.append(chunk)
@@ -278,7 +316,7 @@ async def stream_rewrite(
             )
             return
 
-        verdict = evaluate_gate(text, rewritten, score_before)
+        verdict = evaluate_gate(text, rewritten, score_before, **gate_ctx)
         if verdict.status == "fail" and attempt == 1:
             attempts = 2
             yield StreamEvent(

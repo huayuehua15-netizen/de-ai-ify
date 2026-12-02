@@ -36,6 +36,8 @@ jieba.cache
 .env
 .env.local
 .env.*.local
+# 本地项目级配置（模板是 deaiify.toml.example，这里的实文件按机器不同，不入库）
+deaiify.toml
 # API Key 加密主密钥（本机自动生成，绝不入库）
 .deaiify-secret
 data/

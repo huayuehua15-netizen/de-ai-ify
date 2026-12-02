@@ -10,7 +10,7 @@
 import hashlib
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from deaiify.config import get_settings
@@ -69,10 +69,43 @@ async def list_history(session: AsyncSession, limit: int = 50) -> list[RewriteHi
 
 
 async def clear_history(session: AsyncSession) -> int:
-    """一键清除：删除全部历史行（§8.2 DELETE /history）。"""
+    """一键清除：删除全部历史行（§8.2 DELETE /history）。
+
+    SQLite 下 `DELETE` 只把页标空、不收缩文件，被删原文仍可能留在空闲页里；
+    lite 模式是最可能的个人部署形态，因此这里补一次 `VACUUM`，
+    让「一键清除」在文件层面也成立（PG 侧由 autovacuum 负责，无需干预）。
+    """
     result = await session.execute(delete(RewriteHistory))
     await session.commit()
-    return result.rowcount or 0
+    deleted = result.rowcount or 0
+    if deleted:
+        await _vacuum_sqlite(session)
+    return deleted
+
+
+async def _vacuum_sqlite(session: AsyncSession) -> None:
+    """SQLite 下用独立 AUTOCOMMIT 连接 VACUUM（事务内 VACUUM 会报错）。
+
+    注意两处坑：
+    1. `AsyncSession.get_bind()` 给的是**同步** Engine，拿它 connect 只会抛错；
+       这里直接取 `deaiify.db.session.get_engine()` 的 AsyncEngine。
+    2. SQLAlchemy 2.1 起 `AsyncConnection.execution_options()` 返回协程，必须 await，
+       否则 VACUUM 根本不会下发（还会留下 "coroutine was never awaited" 警告）。
+    """
+    try:
+        from deaiify.db.session import get_engine
+
+        engine = get_engine()
+        if getattr(getattr(engine, "dialect", None), "name", "") != "sqlite":
+            return
+        conn = await engine.connect()
+        try:
+            conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
+            await conn.execute(text("VACUUM"))
+        finally:
+            await conn.close()
+    except Exception:  # noqa: BLE001 - 收缩失败不影响逻辑删除结果
+        return
 
 
 async def purge_expired(session: AsyncSession) -> int:
