@@ -1,11 +1,12 @@
 # de-ai-ify 开发文档
 
-> **文档版本** v0.5 · **最后更新** 2026-11-24（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
+> **文档版本** v0.6 · **最后更新** 2026-12-01（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
 > **一句话**：一个可完全自托管的开源工具，用于检测并去除 AI 生成文本的"AI 味"，让 AI 辅助写作更自然、更具体、更像人写的。
 > **修订**
+> - **v0.6（2026-12-01）**：补齐 §11 承诺但未实现的 CLI 契约——`deaiify.toml` 配置层（优先级 env > .env > TOML > 默认值，敏感项不读配置文件）、`lex add` / `lex import`、`serve --api-docs`（文档页默认关闭）；修 `_term_row` 丢弃 `layer` 字段的 bug（自定义词条曾全部退化为 `cliches` 层）。同步 §9 仓库结构、§15 测试计数（后端 171、前端 29、e2e 24）与 §11 命令表。同时兑现两处「文档有、代码无」的承诺：`purge_expired` 接进启动钩子并按 `DEAIIFY_HISTORY_PURGE_INTERVAL_S` 周期执行；`DELETE /history` 在 SQLite 下补 `VACUUM`（§8.2）。`/health` 增加 `batch` 段暴露进程内结果缓存占用；`/lexicon` 页补词库改名/描述/语言编辑（原先后端有 `PATCH` 而前端无入口）。另修 `PATCH /styles` 与 `PATCH /lexicons` 无法清空可选文本字段的静默 bug（显式 `null` 曾被当成"没传"）。最后补上第三处「文档有、代码无」：`/health` 暴露 `store_mode`，工作台在 `optin` 下给出「保存这次原文」勾选——此前 Web 端从未传 `store`，`optin` 模式在 UI 上等于没开（§4.3、§10.1）。
 > - **v0.5（2026-11-24）**：自定义改写风格落地——`rewrite_styles` 表 + `/styles` CRUD + Web `/styles` 页；内置 5 种保持只读（代码内定义）。改写/批量/CLI 均可按 id 使用自定义风格（§6.1、§7.1、§8.1、§10.1）。
 > - **v0.4（2026-11-23）**：按代码实现修正存储/限流/前端类型的描述——Redis 当前只参与健康检查，限流与批量队列都在进程内（§3.2、§3.3、§4.1、§7.5、§12.3、§16 R7）；`packages/api-types` 代码生成未落地，前端类型为手写（§7.1）。补 v0.2.0 发布状态。
-> - **v0.3（2026-11-23）**：把 §15 全部实现注记同步到最新——M2 接入商汤日日新 Token Plan 并补齐真实改写实测（§15 M2）；M3 e2e 扩到四个 spec 共 22 例、假上游与隐私落库检查接进 CI（§13、§14.3、§15 M3）；M4 批量真机端到端实测、措辞改为"10 段文本"（§15 M4）；M5 CI/Docker 全绿实测记录（§15 M5）。并修正若干文档与实现不一致处：e2e 用例数（22，smoke 10 例）、内置风格为 5 种（`custom` 未实现）、供应商预设 10 个（含商汤日日新）、`.pre-commit-config.yaml` 的实际内容（ruff + UTF-8 编码自检 + Conventional Commits，无 prettier）。
+> - **v0.3（2026-11-23）**：把 §15 全部实现注记同步到最新——M2 接入商汤日日新 Token Plan 并补齐真实改写实测（§15 M2）；M3 e2e 扩到四个 spec、假上游与隐私落库检查接进 CI（§13、§14.3、§15 M3）；M4 批量真机端到端实测、措辞改为"10 段文本"（§15 M4）；M5 CI/Docker 全绿实测记录（§15 M5）。并修正若干文档与实现不一致处：内置风格为 5 种（`custom` 未实现）、供应商预设 10 个（含商汤日日新）、`.pre-commit-config.yaml` 的实际内容（ruff + UTF-8 编码自检 + Conventional Commits，无 prettier）。
 > - **v0.2**：核实存储选型——PostgreSQL/Redis 实为本机 Docker 内**已有镜像**（v0.1 只查了 PATH/服务/端口、未启动 Docker，误判为未安装），改回用户原始设想的 PG+Redis 标准栈；SQLite 降为无 Docker 备选（§2.1、§3.3、§12）。
 
 ---
@@ -183,6 +184,24 @@ docker info        # 可选：不通则只用 lite 模式
 
 **不引入**：Redux（react-query 足够）、Monaco（文本框场景过重，v2 再议）。
 
+> **实现注记（2026-12-01 校准）**：上表是**选型决策记录**，其中几项最终没装，实际
+> `apps/web/package.json` 的依赖只有 `diff` + `next` + `react` + `react-dom`，
+> 以及 devDeps 的 `tailwindcss` / `typescript` / `eslint` / `vitest` / `@playwright/test`：
+>
+> - **`@tanstack/react-query` 未引入**：页面状态都是组件内 `useState` + `lib/api.ts`
+>   的裸 `fetch` 包一层。真实需要的只是"防抖 + 可中断"（编辑器用 `AbortController`
+>   丢弃过期响应），一个缓存层换不来这点复杂度。SSE 流式更不适合塞进 query cache。
+> - **shadcn / `@radix-ui` 未引入**：组件是手写 Tailwind（`components/*.tsx`），
+>   没有 design-system 依赖，克隆即用、无需 `components.json` 与 CLI 生成。
+> - **zod 未引入**：请求体校验放在后端 Pydantic（唯一真相），前端只做人脸级校验
+>   （`lib/styles.ts` 的 `validateStyleForm` 等纯函数，有单测）。
+> - **lucide-react 未引入**：图标是内联 SVG（总共用了不到 10 个）。
+> - **`@node-rs/jieba` 未引入**：中文 Diff 直接退化为字符级 `diffChars`
+>   （`lib/diff.ts`），无原生模块 = 无跨平台构建坑；这也让 §10.4 里"与后端 jieba
+>   同种子词库"的要求自然消失。
+>
+> 保留上表的意义：这些是当时评估过的候选，写下来是为了**下次不必重新评估一遍**。
+
 ### 3.2 后端
 
 | 组件 | 版本 | 用途 |
@@ -199,7 +218,7 @@ docker info        # 可选：不通则只用 lite 模式
 | openai | 3.31.x | OpenAI 及**一切 OpenAI 兼容端点**（含 vLLM/DeepSeek/Ollama 兼容口） |
 | anthropic | 1.14.x | Anthropic 官方 SDK |
 | typer | 0.27.x | CLI |
-| jieba | 0.42.x | 中文分词（评分引擎） |
+| jieba | 0.42.x | 中文分词——**当前无 import**（见 §5.2 注与 §3.1 实现注记） |
 | orjson | 3.13.x | 热路径 JSON 序列化 |
 | tenacity | 9.2.x | 模型调用重试/退避 |
 | redis | 8.1.x | 标准栈健康检查与后续扩展预留（当前限流/批量队列仍在进程内，见 §3.3） |
@@ -302,7 +321,7 @@ graph TB
                 └──> 模型适配层（发送给所选模型商；本地 Ollama 则完全不出机）
   请求结束 → 文本对象销毁，DB 仅可能写入：文本哈希、长度、各维分数、时间戳（不含原文）
 
-opt-in（用户在设置里打开"保存历史"）
+opt-in（部署侧设 `DEAIIFY_STORE=optin`，用户再在工作台勾选「保存这次原文」）
   额外写入 rewrite_history.stored_text，带 expires_at，支持"一键清除全部"与单条删除
 ```
 
@@ -537,6 +556,9 @@ class ModelProvider(Protocol):
   进度与分数仍在（前端明确提示这一点）。
 - 进程重启：启动时 `reconcile_interrupted()` 把遗留 `queued/running` 标为 `failed`，
   不会出现永远转圈的任务。
+- **批量不提供 opt-in**：即便部署侧 `DEAIIFY_STORE=optin`，批量条目的历史行仍固定
+  `store_text=False`（`services/batch.py:_record_history`）。一次 50 条批量落 50 份原文
+  是用户没逐个确认过的，与"每次显式勾选"的隐私语义冲突。需要留档时用单篇改写。
 
 ---
 
@@ -570,14 +592,20 @@ class ModelProvider(Protocol):
 | GET | `/styles` | 风格列表：内置 5 种 + 自定义（`builtin` 标记，自定义带 `prompt`） | — |
 | POST | `/styles` | 创建自定义风格 `{name, description?, prompt}` | — |
 | PATCH/DELETE | `/styles/{id}` | 修改/删除自定义风格（内置 id 返回 400 `builtin_style`） | — |
-| GET | `/health` | 存活 + 各 provider 可达性 + 引擎版本 | — |
+| GET | `/health` | 存活 + 存储连通性 + 模型配置齐备度 + 批量缓存占用 + `store_mode` + 引擎版本 | — |
 
 > **实现注记（M4）**：`/lexicons/*`、`/history`、`/batch` 均已实现（SQLite/PG 同一套 metadata，
 > 启动幂等 `create_all`——出现首个破坏性结构变更时再引入 Alembic）。
 > analyze/rewrite 对 DB 故障优雅降级：词库读不到就用内置词库，历史写不进也不影响响应，
 > **评分/改写永不因存储 500**。`/styles` 同理：自定义风格读不到时只返回内置 5 种。
 
-OpenAPI 自动生成：`http://<host>/docs`（Swagger）与 `/redoc`；前端请求/响应类型**手写在 `apps/web/lib/types.ts`**，契约由 API 测试与 Playwright e2e 保证（`openapi-typescript` 生成 `packages/api-types` 列为后续项，尚未落地）。
+OpenAPI：FastAPI 自动生成 `/openapi.json` 与 Swagger UI `/docs`、`/redoc`，但**默认全部关闭**
+（返回 404）——自托管实例不该把完整 schema 暴露给匿名访问者。开发期用
+`deaiify serve --api-docs` 或 `DEAIIFY_API_DOCS=1` 打开（§11.2）。
+
+前端请求/响应类型**手写在 `apps/web/lib/types.ts`**，契约由 API 测试与 Playwright e2e 保证
+（`openapi-typescript` 生成 `packages/api-types` 列为后续项，尚未落地）。
+关闭文档页不影响该约定——契约测试打的是真实端点，不依赖 UI 文档。
 
 ### 7.2 请求/响应示例
 
@@ -593,13 +621,23 @@ OpenAPI 自动生成：`http://<host>/docs`（Swagger）与 `/redoc`；前端请
 ```jsonc
 // POST /api/v1/rewrite
 { "text": "……", "styles": ["natural", "concise"], "model": {"provider":"openai","name":"gpt-5.1"},
-  "gate": true, "store": false }
+  "gate": true, "store": false, "lexicon_ids": ["custom-1"] }
 // 200
 { "job_id": null, "versions": [
     { "style": "natural", "text": "……", "score_before": 76, "score_after": 31,
       "delta": -45, "gate": "pass", "model": "gpt-5.1", "usage": {"prompt_tokens": 2100, "completion_tokens": 980} }
 ]}
 ```
+
+`lexicon_ids` 在三个入口语义一致（`/analyze`、`/rewrite`、`/rewrite/stream`、`/batch`）：
+最多 20 个 id，认不出的直接跳过；DB 不可达时整列降级为「只用内置词库」，评分不会因此失败。
+改写侧它同时作用于三处——prompt 的禁词表（只取 `cliches`/`vague` 两层，其他层是统计信号，
+当禁词会把正常中文一起禁掉）、`score_before`、闸门的重评分。**不传就与 v0.2 行为完全一致。**
+
+> **实现注记（2026-12-02）**：这条链路此前是断的——`/lexicon` 页能把词条写进库，
+> 但 Web 端与 CLI 都从不把词库带进评分，用户选中的词库对分数毫无影响。
+> 现在 `load_terms_by_refs()`（按 id 或名称解析，见 §5.6）是唯一入口，API 与 CLI（`--lexicon`）共用。
+
 
 ### 7.3 SSE 事件协议
 
@@ -619,13 +657,22 @@ event: done     data: {"versions":2,"elapsed_ms":8421}
 
 | HTTP | code | 场景 |
 |---|---|---|
-| 400 | `invalid_text` / `text_too_long` | 空文本 / 超 `MAX_TEXT_CHARS` |
+| 400 | `invalid_text` | 空文本 / 超 `MAX_TEXT_CHARS`（`analyze` 与 `batch` 都用它，没有单独的 `text_too_long`） |
+| 400 | `invalid_style` | 风格 id 不存在；或自定义风格 `name`/`prompt` 为空/超长 |
+| 400 | `builtin_style` | 试图改/删内置 5 种风格 |
+| 400 | `invalid_term` / `invalid_import` | 词条层名/正则/权重不合法；导入内容解析失败 |
+| 400 | `invalid_provider` / `provider_limit` | 供应商 `kind` 未知；已配置数达上限（20） |
+| 400 | `invalid_request` | `PATCH` 请求体没有可更新字段 |
+| 400 | `invalid_batch` | 批量超 50 条 / 单条超字数上限 |
 | 401 | `unauthorized` | 配置了 API key 但缺失/错误 |
+| 404 | `not_found` | 词库/词条/风格/供应商/批量任务不存在 |
 | 422 | `validation_error` | schema 不符 |
 | 429 | `rate_limited` | 限流（默认 60 req/min/IP） |
 | 502 | `provider_error` | 上游模型返回错误（附上游状态码） |
-| 504 | `provider_timeout` | 上游超时 |
 | 503 | `model_unavailable` | 该 provider 未配置/不可达 |
+| 503 | `storage_unavailable` | 批量任务需要 DB 而当前 DB 不可用（评分/改写不受影响） |
+| 504 | `provider_timeout` | 上游超时 |
+| — | `http_error` | 其余 HTTP 异常的兜底 code（如 405/413） |
 
 错误体统一：`{"error": {"code": "...", "message": "...", "request_id": "..."}}`。
 
@@ -678,6 +725,13 @@ api_keys(id TEXT PK, name TEXT, key_hash TEXT, prefix TEXT, scopes TEXT,
          created_at, revoked_at NULL)
 ```
 
+> **实现注记（2026-12-01）**：上面 `settings` 与 `api_keys` 两张表是 **v1.1 的规划**，
+> 当前 `db/models.py` 里没有对应模型——v1 的隐私开关/默认模型都走环境变量与
+> `deaiify.toml`，API key 只认 `DEAIIFY_API_KEY` 单值。实际建表的 7 张是
+> `lexicons` / `lexicon_terms` / `disabled_terms` / `rewrite_styles` /
+> `rewrite_history` / `batch_jobs` / `provider_configs`，
+> 全部由 `Base.metadata.create_all` 幂等建立（尚无 Alembic 迁移链）。
+
 ### 8.2 隐私与保留策略
 
 | 数据 | 默认 | 说明 |
@@ -688,7 +742,11 @@ api_keys(id TEXT PK, name TEXT, key_hash TEXT, prefix TEXT, scopes TEXT,
 | 模型出文 | 不存 | 同上 |
 | 词库/设置/任务 | 存 | 非用户内容 |
 
-- "一键清除"：`DELETE /api/v1/history` 清空 `stored_text` 与历史行，并 `VACUUM`；
+- "一键清除"：`DELETE /api/v1/history` 清空 `stored_text` 与历史行；SQLite（lite 模式）下额外执行一次
+  `VACUUM` 回收空闲页，避免被删原文残留在文件里（PG 侧由 autovacuum 负责）；
+- 过期清理：`DEAIIFY_HISTORY_TTL_DAYS` 只对 optin 模式生效（never 模式不写 `expires_at`）。
+  进程启动时清一次，长跑进程按 `DEAIIFY_HISTORY_PURGE_INTERVAL_S`（默认 3600 秒）周期清理；
+  设为 `0` 表示只在启动时清一次；
 - 日志脱敏：uvicorn 访问日志只记路径与状态，**不记 body**；应用日志经 redaction 过滤器截断 `text` 字段；
 - lite 模式下 `DATABASE_URL` 指向的 SQLite 文件目录权限建议 `600`（Windows 下置于用户私有目录）；标准栈走 PG，凭据由 compose 注入不落库。
 
@@ -704,9 +762,12 @@ de-ai-ify/
 │  │  │  ├─ page.tsx           # 主编辑器
 │  │  │  ├─ history/page.tsx   # 历史（opt-in 才有数据）
 │  │  │  ├─ lexicon/page.tsx   # 词库管理
+│  │  │  ├─ batch/page.tsx     # 批量改写
+│  │  │  ├─ styles/page.tsx    # 自定义风格管理（v0.3）
 │  │  │  └─ settings/page.tsx  # 模型/隐私/风格设置
 │  │  ├─ components/           # editor/ score-panel/ highlight-layer/ diff-view/ version-tabs/
-│  │  ├─ lib/                  # api-client/ sse.ts/ types(生成)
+│  │  ├─ lib/                  # api.ts sse.ts types.ts diff.ts（手写契约，未做 codegen）
+│  │  ├─ e2e/                  # Playwright 四个 spec
 │  │  └─ package.json
 │  └─ api/                     # Python 包 deaiify（uv 管理）
 │     ├─ src/deaiify/
@@ -717,26 +778,27 @@ de-ai-ify/
 │     │  │  ├─ lexicon.py      # 词库加载/合并/缓存
 │     │  │  ├─ weights.json
 │     │  │  └── version.py
-│     │  ├─ providers/         # 模型适配层 openai.py anthropic.py ollama.py base.py
-│     │  ├─ services/          # analyze/ rewrite/ lexicon/ batch
-│     │  ├─ prompts/           # 风格模板
+│     │  ├─ providers/         # 模型适配层 openai_provider.py anthropic_provider.py ollama_provider.py base.py
+│     │  ├─ services/          # analyze/ rewrite/ lexicons/ styles/ batch/ secrets/ history/
+│     │  ├─ prompts/           # 风格模板（rewrite/system.txt、rewrite/user.txt）
 │     │  ├─ db/                # models.py session.py
-│     │  ├─ api/               # routers/
+│     │  ├─ api/               # routers/ + schemas.py errors.py ratelimit.py
 │     │  ├─ cli.py             # Typer 入口
-│     │  ├─ config.py
+│     │  ├─ config.py          # Settings（env > .env > ./deaiify.toml）
 │     │  └─ main.py            # FastAPI app
-│     ├─ tests/                # unit/ integration/ corpus/
-│     ├── migrations/          # Alembic
+│     ├─ tests/                # 平铺 test_*.py（API / 引擎 / corpus / 隐私 / 批量 / CLI / 配置）
 │     ├─ pyproject.toml
 │     └─ uv.lock
 ├─ corpus/                     # 金标准语料（AI 草稿 + 人写文本，各 ≥ 50 条）
 ├─ docker/                     # Dockerfile.api / Dockerfile.web
 ├─ docker-compose.yml
-├─ scripts/                    # check-env.ps1 dev.ps1 lint.ps1 test.ps1
+├─ scripts/                    # check-env.mjs（pnpm check:env 调用）
+├─ deaiify.toml.example        # 项目级配置模板（复制到 cwd 生效）
 ├─ docs/                       # 本文件及子文档
 │  └─ DEVELOPMENT.md
 ├─ .github/
 │  ├─ workflows/ci.yml
+│  ├─ scripts/                  # check_encoding.py / annotate.sh / fake_upstream.py
 │  ├─ ISSUE_TEMPLATE/
 │  └─ pull_request_template.md
 ├─ package.json                # 根 pnpm workspace（dev/lint/test 任务入口）
@@ -759,11 +821,14 @@ de-ai-ify/
 
 | 路由 | 内容 | 要点 |
 |---|---|---|
-| `/` | 主编辑器 | 左：编辑区；右：评分面板（总分环 + 八维条 + findings 列表）；顶：模型/风格/隐私徽标；底：版本 Tabs + Diff 切换 |
-| `/lexicon` | 词库管理 | 内置词库只读浏览/停用；自定义词库 CRUD、CSV 导入导出 |
+| `/` | 主编辑器 | 左：编辑区；右：评分面板（总分环 + 八维条 + findings 列表）；顶：模型/风格/词库/隐私徽标（`store_mode=optin` 时该徽标变为「保存这次原文」勾选）；底：版本 Tabs + Diff 切换 |
+| `/lexicon` | 词库管理 | 内置词库只读浏览/停用；自定义词库 CRUD（含改名/描述/语言）、CSV 导入导出 |
 | `/styles` | 风格管理 | 内置 5 种只读展示；自定义风格 CRUD（名称/描述/prompt），保存即出现在工作台 |
-| `/settings` | 设置 | provider 与 key（存 env/后端，UI 只测连通）、默认风格、隐私开关、历史清除 |
+| `/settings` | 设置 | provider 与 key（存后端 `provider_configs`/env，UI 只测连通）、默认供应商。**隐私开关不在 UI**：`DEAIIFY_STORE` 是部署级环境变量（改了要重启），UI 只能读 `/health` 的 `store_mode` 并在工作台给出「保存这次原文」的单次勾选 |
 | `/history` | 历史 | `store=never` 时显示空态说明，而非报错 |
+
+工作台与 `/batch` 顶部的「词库」chip 就是 `lexicon_ids` 的入口：不选就只用内置词库；
+内置停用清单（`/lexicon` 页的开关）是全局的，不需要也不应该在这里按次勾选。
 
 ### 10.2 交互与状态流
 
@@ -775,7 +840,8 @@ de-ai-ify/
  → 用户采纳 → 覆盖编辑区（可撤销）
 ```
 
-- 状态：`react-query` 管 API 状态；编辑器文本用 `useState` + 防抖同步；
+- 状态：**没有引入 react-query**（见 §3.1 实现注记）——各页用 `useState` + `lib/api.ts`
+  的 `fetch` 包装，编辑器侧靠 `AbortController` 丢弃过期响应；文本用 `useState` + 600ms 防抖；
 - 未配置模型时：改写按钮禁用并引导至 `/settings`（评分**照常可用**——评分离线，这是首屏体验的关键）；
 - 大文本：> 20k 字提示截断；渲染高亮用虚拟化列表兜底（findings ≤ 200 已保证性能）。
 
@@ -796,7 +862,9 @@ de-ai-ify/
 
 ### 10.4 Diff 视图
 
-- `diff` 9.x 词级 diff；中文无空格 → 先 `@node-rs/jieba` 分词再比（或退化为字符级 `diffChars`），**分词结果与后端 jieba 保持同种子词库**，否则左右不一致；
+- `diff` 9.x 词级 diff；中文无空格 → **退化为字符级 `diffChars`**（`lib/diff.ts`，
+  任一侧含 CJK 就整体切字符级，保证左右口径一致）。早期设想的 `@node-rs/jieba`
+  分词没有引入——省掉原生模块的构建与词库版本对齐问题（见 §3.1 实现注记）；
 - 双栏（原文/改写）+ 内联两种模式；改动处显示对应 `Finding` 的建议气泡；
 - `score_before → score_after` 随 Diff 顶部固定展示。
 
@@ -809,18 +877,49 @@ de-ai-ify/
 cd apps/api; uv sync; uv run deaiify --help
 
 deaiify analyze ./draft.md --json              # 评分，--json 供脚本消费
+deaiify analyze ./draft.md --lexicon 公司黑话    # 带上自定义词库评分（可重复 / 可写 id）
 deaiify rewrite ./draft.md --style natural --versions 3 --stream --out ./out/
 deaiify batch ./docs/ --style concise --out ./docs-h/ --concurrency 3
-deaiify lex list / add / import / export / disable
+deaiify lex list                                # 内置词条统计
+deaiify lex add 抓手 颗粒度                      # 加自定义词条（默认词库 cli）
+deaiify lex add "赋能.{0,6}生态" --mode regex --layer templates
+deaiify lex import ./terms.csv                  # CSV / JSON 导入
+deaiify lex export --out ./lex.json             # 导出内置词库
+deaiify lex disable 综上所述 --restore           # 停用 / 恢复内置词条
 deaiify models                                 # 列出各 provider 可达模型
-deaiify serve --api --port 8000                # 起 API（--api-docs 开文档）
-deaiify doctor                                 # 环境自检（对应 scripts/check-env.ps1）
+deaiify serve --port 8000 --api-docs           # 起 API（--api-docs 挂载 /docs）
+deaiify doctor                                 # 环境自检（与 scripts/check-env.mjs 互为补充）
 ```
 
 - 输出：默认人类可读表格（`rich` 风格对齐，但为控依赖可手写等宽对齐），`--json` 输出结构化；
 - 退出码：`0` 成功 / `1` 有 findings 未处理（analyze --strict 时）/ `2` 配置错误；
-- 配置优先级：CLI 参数 > 环境变量 > `./deaiify.toml` > 默认值；
-- 敏感项（API key）只走环境变量，不写配置文件。
+- 配置优先级：CLI 参数 > 环境变量 > `.env` > `./deaiify.toml` > 默认值；
+- 敏感项（API key、database_url、redis_url）只走环境变量，**不读配置文件**——
+  `deaiify.toml` 里即使写了也会被丢弃。
+- 词库：`--lexicon/-l` 在 `analyze` / `rewrite` / `batch` 上都可用，值是词库名或 id，可重复。
+  **内置停用清单总是生效**（它是全局开关，不需要显式选库）；库名写错时按「没选」处理并打印一行警告，
+  不会让评分命令整体失败。写库命令（`lex add` / `lex import` / `lex disable`）会先跑一次幂等建表，
+  所以在全新机器上不必先起 API。
+
+### 11.1 `deaiify.toml`
+
+放在**当前工作目录**，文件名固定（不向上递归查找）；不存在则整层跳过，行为与只设环境变量完全一致。
+推荐用 `[deaiify]` 段，裸键写在根上同样生效；只认 `Settings` 里存在的字段名，其余静默忽略。
+`deaiify doctor` 会打印实际生效的来源与键名，模板见仓库根 `deaiify.toml.example`。
+
+```toml
+[deaiify]
+default_provider = "ollama"
+default_model = "qwen3"
+max_text_chars = 20000
+api_docs = false          # true = 挂载 /docs、/redoc、/openapi.json
+```
+
+### 11.2 文档页开关
+
+OpenAPI 文档**默认关闭**（`/docs`、`/redoc`、`/openapi.json` 全 404）——自托管实例不该把
+全部 schema 暴露给匿名访问者。开发期用 `deaiify serve --api-docs`，或设 `DEAIIFY_API_DOCS=1`
+（等价于 `deaiify.toml` 里 `api_docs = true`）。
 
 ---
 
@@ -933,9 +1032,11 @@ DEAIIFY_REWRITE_TIMEOUT_S=120
 
 ### 13.2 静态质量
 
-- Python：`ruff check` + `ruff format --check`（含 I、E、F、UP、B 规则集）；
+- Python：`ruff check` + `ruff format --check`（含 I、E、F、UP、B 规则集；CI 的 `python` job 两条都跑，
+  提交前用 `pnpm lint` + `pnpm format:check` 对齐）；
 - TS：`eslint`（Next 官方规则）+ `tsc --noEmit`；
-- 提交前：`pnpm lint` 一键全跑（根 `package.json` scripts 聚合，替代 make）。
+- 提交前：`pnpm lint` 一键跑 eslint 与 ruff check（根 `package.json` scripts 聚合，替代 make）；
+  `ruff format` 是另一条命令（`pnpm format:check` / `pnpm format:api`），因为格式化写文件、检查不写。
 
 ### 13.3 corpus 语料构成
 
@@ -1112,7 +1213,9 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 - [x] respx 模拟超时/429/5xx 用例全过；
 - [x] 改写后 Δscore 与专有名词召回校验生效（故意构造劣质改写能被闸门拦下）。
 
-> **实现注记（2026-10-15）**：三端点已真机 curl 验证传输层（analyze 完整响应 / rewrite 未配置→503 统一错误体 / stream SSE `start→error→done` 帧）。测试口径：respx 用例打 httpx 系 Ollama 路径，openai 路径用 `httpx2.MockTransport` 注入（§16 R11），两路合计 23 用例全绿；闸门重试（流式 + 非流式）均覆盖。
+> **实现注记（2026-10-15）**：三端点已真机 curl 验证传输层（analyze 完整响应 / rewrite 未配置→503 统一错误体 / stream SSE `start→error→done` 帧）。测试口径：respx 用例打 httpx 系 Ollama 路径，openai 路径用 `httpx2.MockTransport` 注入（§16 R11）；闸门重试（流式 + 非流式）均覆盖。
+>
+> **计数校准（2026-12-01）**：改写相关的两路用例现为 **15 例**——`test_api_rewrite.py` 11 例（openai 路径 / `httpx2.MockTransport`）+ `test_api_rewrite_respx.py` 4 例（Ollama 路径 / respx），`pytest --collect-only` 实测。原文记的 23 例是当时把 `test_api_batch.py` 等同样注入 MockTransport 的用例一并算进去的口径，不是本文两个文件的用例数。
 >
 > **实现注记（2026-11-23，真实模型）**：接入商汤日日新 Token Plan（`base_url=https://token.sensenova.cn/v1`，`sensenova-6.8-flash-lite`，按 OpenAI 兼容协议走 `kind=openai`）后补齐真实改写实测——
 >
@@ -1134,20 +1237,29 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 - [x] 未配置模型时评分可用、改写有引导；
 - [x] 中文 IME 输入、粘贴万字不卡顿（输入延迟 < 50ms）。
 
-> **实现注记（2026-11-23）**：`apps/web/e2e/` 四个 spec 共 22 例，接进 CI 的 `web` job。
+> **实现注记（2026-12-02 校准）**：`apps/web/e2e/` 五个 spec 共 **26 例**
+> （`npx playwright test --list` 实测：smoke 11 / editor 6 / rewrite 4 / privacy 3 / lexicon 2），
+> 接进 CI 的 `web` job。
 >
-> - `smoke.spec.ts`（10 例）：首屏元素齐全 / 粘贴后出总分与八维与命中列表 / 示例文本一键填入 /
->   命中卡片与原文高亮联动 / 清空复位 / 全选删除能清空全文（6 例）、四个页面可达（4 例，
->   `/settings` `/lexicon` `/history` `/batch`）。
+> - `smoke.spec.ts`（11 例）：**首屏与评分** 6 例——首屏元素齐全 / 粘贴后出总分与八维与
+>   命中列表 / 示例文本一键填入 / 命中卡片与原文高亮联动 / 清空复位 / 全选删除能清空全文；
+>   **其它页面可达** 5 例——`/settings` `/lexicon` `/styles` `/history` `/batch` 各一
+>   （用 `for` 循环参数化生成，所以按 `test(` 文本 grep 只能数到 19，会漏这 5 条）。
 > - `editor.spec.ts`（6 例）：overlay 六项排版对齐（字号/行高/字距/内边距/字体/换行）、
 >   内容区宽度与滚动条补偿、长文本滚动同步、文字透明度与可见性、
 >   万字输入 p95 < 50ms、超长文本明确提示。
 > - `rewrite.spec.ts`（4 例）：一键改写的完整链路——加载态（按钮文案变「改写中…」）→
 >   版本 Tab 与 gate 徽章 → 采纳进编辑区 → Diff 双栏与增删统计 → 撤销退回原文 →
 >   改写后分数确实下降（闸门真在算）。
-> - `privacy.spec.ts`（2 例）：**落库检查**。跑一次真实 `/rewrite`，然后拉 `/history` 断言
+> - `privacy.spec.ts`（3 例）：**落库检查**。跑一次真实 `/rewrite`，然后拉 `/history` 断言
 >   `stored_text` 恒为 null、响应里没有 `text` 字段、整个 JSON 里搜不到原文任何片段，
->   但有 64 位 SHA256 与长度（可去重、不可还原）。另一例验历史页的说明文案。
+>   但有 64 位 SHA256 与长度（可去重、不可还原）。第 2 例验历史页的说明文案；
+>   第 3 例验「never 模式下不显示『保存这次原文』勾选」——一个点了没用的隐私开关
+>   比没有开关更糟，所以只有 `/health` 报 `store_mode=optin` 时才允许渲染。
+> - `lexicon.spec.ts`（2 例）：词库链路端到端。建一个只含「复购率」的词库 → 首屏输入干净文本
+>   记下基线分 → 点词库 chip → `/analyze` 带上 `lexicon_ids` → 分数必须变高；
+>   第 2 例验 chip 的选中态在视觉上可区分（实心 vs 虚线边框）。
+>   这条链路此前整段缺失：`/lexicon` 页写进库的词条对编辑器毫无影响。
 >
 > **假上游**：`.github/scripts/fake_upstream.py`（标准库 http.server，零依赖）提供
 > `/v1/models` 与 `/v1/chat/completions`（含 SSE），用 `[[FAIL]]`/`[[SLOW]]` 标记可注入
@@ -1158,7 +1270,7 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 > - **零浏览器下载**：用 `channel: "chrome"` 复用系统/runner 预装的 Chrome，
 >   `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`，额外依赖只有 18MB JS 包。
 > - CI 里 e2e 单独起 API（`lite` 模式：SQLite + 进程内队列，无需 PG/Redis），
->   `DEAIIFY_RATE_LIMIT_PER_MIN=600`——默认 60 次/分钟会被 22 个用例打爆成 429，
+>   `DEAIIFY_RATE_LIMIT_PER_MIN=600`——默认 60 次/分钟会被 26 个用例打爆成 429，
 >   表现为「评分面板不出现」的假失败（实测 200×51 / 429×24）。
 >
 > **本段修掉的两个真实缺陷**（写 e2e 才暴露）：
@@ -1173,18 +1285,24 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 **交付**：词库 CRUD + 导入导出 + 内置条目停用、隐私开关与一键清除、批量任务（进度/恢复/部分失败）、`/lexicon` 与 `/history` 页、`/batch` 页。
 **验收**：
 - [x] 默认配置下全流程跑完，DB 中 `stored_text` 全为 NULL、无原文行；
-- [x] 关掉隐私开关 → 历史可见 → 一键清除 → DB 抽查无原文；
+- [x] 把隐私开关打开（`DEAIIFY_STORE=optin`，部署级环境变量，改了要重启 API）→ 工作台出现
+  「保存这次原文」勾选 → 勾选后历史可见原文 → 一键清除 → DB 抽查无原文（SQLite 下连空闲页也
+  `VACUUM` 掉）。注意这个开关**不在 UI 上**：它是部署决策，不是每个用户能自行改的偏好，
+  所以 UI 只读出 `/health` 的 `store_mode` 来决定要不要显示单次勾选（§10.1）；
 - [x] 批量 10 段文本、其中 2 段故意失败 → 8 成功 2 失败、刷新进度不丢（API 单批上限 50 条，
   CLI `deaiify batch` 按目录处理任意文件数）。
 
-> **实现注记（2026-11-23 更新）**：全部完成。
-> - 词库 CRUD/导入导出/内置停用/自定义词条参与评分：`tests/test_api_lexicons.py`（10 例）
-> - 隐私与历史：`tests/test_privacy_history.py`（5 例）+ rewrite 双端点接入
+> **实现注记（2026-11-23 更新，2026-12-01 校准用例数）**：全部完成。
+> - 词库 CRUD/导入导出/内置停用/自定义词条参与评分：`tests/test_api_lexicons.py`（12 例，
+>   含 2026-12-01 补的「PATCH 显式 null 清空描述」「lang + description 同改」两例）
+> - 隐私与历史：`tests/test_privacy_history.py`（7 例，含 SQLite `VACUUM` 与启动清理过期两例）+ rewrite 双端点接入
 > - 批量：`tests/test_api_batch.py`（14 例）覆盖建任务/全成功/部分失败/全失败/
 >   进度落库且正文不入库/重启标记中断/404/超限校验/无 provider 整批失败/
 >   刷新前后一致/并发上限
-> - Web 端：`/lexicon`、`/history`、`/batch` 三页 + 主编辑器入口
+> - Web 端：`/lexicon`（含元信息编辑）、`/history`、`/batch` 三页 + 主编辑器入口
 > - `apps/web/lib/batch-split.test.ts`（8 例）覆盖多段文本切分（`---` / 空行 / 标题规则 / CRLF）
+>
+> 用例数均以 `pytest --collect-only` 为准；写死数字别靠印象，改一次测试就核一次。
 >
 > **真机端到端实测（2026-11-23，Docker 全栈 + 假上游）**：3 条文本、中间 1 条注入
 > 上游 500 → 结果 2 成功 1 失败，成功条目 54→13 分（Δ-41，gate pass），
@@ -1198,6 +1316,31 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 - [x] 干净机器 `docker compose -p deaiify up -d`（api+web+db+redis 全栈）≤5 分钟可评分；
 - [x] `deaiify analyze/rewrite/lex/doctor` 四命令通过（另含 batch/models/serve/version）；
 - [x] README 快速开始逐条复制可跑（含无 Docker 与有 Docker 两条路径）。
+
+> **实现注记（2026-12-01 校准）**：§11 的命令表此前有一处名不副实——`lex add` / `lex import`
+> 只写在 help 文案里，Typer 实际只注册了 `lex list/export/disable`；`serve` 也没有 `--api-docs`。
+> 本轮补齐：
+> - `lex add`（`--lexicon/--layer/--mode/--weight/--replacement`，默认落到名为 `cli` 的词库）；
+> - `lex import`（按扩展名自动判 CSV / JSON，复用 `services.lexicons.parse_import`）；
+> - `serve --api-docs`，且文档页**默认关闭**（`/docs`、`/redoc`、`/openapi.json` 均 404）；
+> - `deaiify.toml` 配置层，兑现"CLI 参数 > 环境变量 > .env > TOML > 默认值"的承诺（§11.1）；
+> - `doctor` 打印 TOML 实际生效的来源与键名，让"配置文件到底读没读"可验证。
+>
+> 同轮修掉一个静默 bug：`services/lexicons.py` 的 `_term_row()` 校验了 `layer` 却漏传，
+> 导致**所有**自定义词条（API 与 CLI 两条写入路径）都退化成 `cliches` 层——
+> 归错检测器、命中数与分数都跟着偏。
+>
+> 测试基线更新：后端 **179 passed / 1 skipped**（新增 `test_config_toml.py` 9 例、`test_cli_serve.py` 4 例、
+> `test_cli_lex.py` 10 例、`test_api_analyze.py` 增 `test_openapi_closed_by_default`、
+> `test_api_styles.py` 增 `test_patch_can_clear_description`、
+> `test_api_lexicons.py` 增 `test_patch_clears_description_with_explicit_null` 与 `test_patch_lang_and_description`、
+> `test_privacy_history.py` 增 `test_clear_history_vacuums_sqlite` 与 `test_startup_purges_expired_history`、
+> `test_health.py` 增 `batch` 段断言与 `test_health_reports_store_mode`），前端 34 个 Vitest 单测，e2e 26 例。
+>
+> 同轮修掉第二个静默 bug：`PATCH /styles/{id}` 与 `PATCH /lexicons/{id}` 都把请求体按
+> `if v is not None` 过滤，于是**显式传 `null` 想清空描述会被当成"没传"**——前端把描述删空后
+> 保存成功却什么都没变。改为按 `model_fields_set` / `exclude_unset=True` 判断"是否显式提供"，
+> 只对 NOT NULL 列（`name` / `prompt` / `lang`）丢弃 `None`。
 
 > **实测记录**（本机，2026-11）：`docker compose --profile full down -v --rmi local
 > --remove-orphans` 清空后重新 `up -d`，**13.6s** 四容器全 healthy（db/redis/api/web），

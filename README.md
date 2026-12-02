@@ -87,7 +87,11 @@ docker compose --profile full up -d --no-build
 docker compose --profile full up -d --build
 ```
 
-打开 http://localhost:3000 即可评分；API 文档在 http://127.0.0.1:8000/docs。
+打开 http://localhost:3000 即可评分。
+
+> **API 文档默认关闭**：`/docs`、`/redoc`、`/openapi.json` 在自托管实例上一律 404，
+> 免得把完整 schema 暴露给匿名访问者。需要时给 api 容器加 `DEAIIFY_API_DOCS=1`
+> 重启，或用 CLI 起服务：`uv run --project apps/api deaiify serve --api-docs`。
 
 镜像与端口：`deaiify-api`（127.0.0.1:8000）、`deaiify-web`（127.0.0.1:3000）、
 `deaiify-db`（PostgreSQL 15，127.0.0.1:5433）、`deaiify-redis`（Redis 7，127.0.0.1:6380）。
@@ -133,22 +137,33 @@ curl -s http://127.0.0.1:8000/api/v1/rewrite \
 # CLI：评分 / 批量 / 词库 / 诊断
 deaiify analyze 文稿.md              # 八维表格 + 命中详情
 deaiify analyze 文稿.md --strict     # 有 high severity 命中时退出码 1（CI 用）
+deaiify analyze 文稿.md --lexicon 黑话  # 带上自定义词库评分（也可写词库 id）
 deaiify batch ./文稿目录/ --style natural --out ./改写结果/
 deaiify lex list                     # 各层中英词条数
-deaiify doctor                       # 存储连通性 + 引擎版本
+deaiify lex add 抓手 赋能 --lexicon 黑话   # 追加自定义词条（--layer/--mode/--weight）
+deaiify lex import ./词表.csv --lexicon 黑话  # CSV / JSON 导入
+deaiify doctor                       # 存储连通性 + 引擎版本 + 生效配置来源
 deaiify models                       # 三个 provider 并行探测
+deaiify serve --port 8000            # 起 API（加 --api-docs 才挂 /docs）
 ```
 
 退出码契约：`0` 成功 · `1` `analyze --strict` 有 high severity 或 `batch` 有失败 · `2` 配置错误。
+
+自定义词库在三个入口一致：Web 工作台/批量页的「词库」chip、API 的 `lexicon_ids`、CLI 的
+`--lexicon`。不选就只用内置词库；内置停用清单是全局开关，始终生效。
 完整端点与 SSE 协议见 [docs/DEVELOPMENT.md §7](docs/DEVELOPMENT.md)。
+
+**配置优先级**：CLI 参数 > 环境变量 > `.env` > `./deaiify.toml` > 默认值。
+项目级配置放在工作目录的 `deaiify.toml`（模板见 [`deaiify.toml.example`](deaiify.toml.example)，
+`deaiify doctor` 会打印实际生效的键）；API key、DSN 等敏感项只从环境变量 / `.env` 读取，不读配置文件。
 
 ## 工程化与测试
 
 | 项目 | 现状 |
 |---|---|
 | 评分引擎 | 8 维、961 条中英双语词库、7 类文体；1 万字分析目标 < 100ms（实测约 30ms） |
-| 后端测试 | `134 passed, 1 skipped`（pytest，含 API / 引擎 / corpus / 隐私 / 批量） |
-| 前端测试 | 23 个 Vitest 单测 + Playwright e2e（评分、改写、Diff、隐私落库） |
+| 后端测试 | `179 passed, 1 skipped`（pytest，含 API / 引擎 / corpus / 隐私 / 批量 / CLI / 配置） |
+| 前端测试 | 34 个 Vitest 单测 + 26 例 Playwright e2e（评分、改写、Diff、隐私落库） |
 | CI | 5 个 job：编码检查、ruff + pytest、PostgreSQL + Redis 集成、前端 lint/build/单测/e2e、uv 漂移探针 |
 | 回归门槛 | AI 样本均分 ≥ 65，人写样本均分 ≤ 35；不为凑分修改验收线 |
 | 交付 | Docker Compose 全栈、GHCR 多架构镜像、REST API、CLI、pre-commit 自检 |
@@ -176,6 +191,8 @@ apps/api       FastAPI + SQLAlchemy 2 — REST API / 评分引擎 / CLI
 docker/        Dockerfile.api / Dockerfile.web — 多阶段构建，非 root 运行
 corpus/        金标准语料 — AI ≥65 / 人写 ≤35 回归门槛
 docs/          开发文档与界面截图
+scripts/       check-env.mjs — 环境自检（pnpm check:env）
+deaiify.toml.example  项目级配置模板（复制为 deaiify.toml 生效，默认不入库）
 ```
 
 ## 参与贡献

@@ -86,7 +86,12 @@ docker compose --profile full up -d --no-build
 docker compose --profile full up -d --build
 ```
 
-Open http://localhost:3000 to score; API docs at http://127.0.0.1:8000/docs.
+Open http://localhost:3000 to score.
+
+> **API docs are off by default**: `/docs`, `/redoc` and `/openapi.json` all return 404 on a
+> self-hosted instance — a full schema should not be handed to anonymous visitors. To enable
+> them, add `DEAIIFY_API_DOCS=1` to the api container and restart, or run the server via CLI:
+> `uv run --project apps/api deaiify serve --api-docs`.
 
 Images are published to GHCR as `ghcr.io/huayuehua15-netizen/de-ai-ify-api` and `-web`, for amd64 and arm64.
 If the pull is unauthorized, make both packages public in GitHub Packages, or `docker login ghcr.io` and retry.
@@ -126,22 +131,35 @@ curl -s http://127.0.0.1:8000/api/v1/rewrite \
 ```bash
 deaiify analyze draft.md              # eight-dimension table and hits
 deaiify analyze draft.md --strict     # exit 1 on high-severity hits (for CI)
+deaiify analyze draft.md --lexicon jargon   # score with a custom lexicon (name or id)
 deaiify batch ./drafts/ --style natural --out ./rewrites/
 deaiify lex list
-deaiify doctor
+deaiify lex add 抓手 赋能 --lexicon jargon    # append custom terms (--layer/--mode/--weight)
+deaiify lex import ./terms.csv --lexicon jargon   # CSV or JSON import
+deaiify doctor                        # storage, engine version, effective config source
 deaiify models
+deaiify serve --port 8000             # serve the API (--api-docs mounts /docs)
 ```
 
 Exit codes: `0` success · `1` strict mode found high-severity hits or batch had failures · `2` configuration error.
 Full endpoints and SSE protocol: [docs/DEVELOPMENT.md §7](docs/DEVELOPMENT.md).
+
+Custom lexicons work the same way through all three entry points: the "词库" chips in the workspace
+and on `/batch`, `lexicon_ids` in the REST payloads, and `--lexicon` on the CLI. Select nothing and
+only the built-in lexicons apply; the built-in disable list is a global switch and always takes effect.
+
+**Configuration precedence**: CLI flags > environment variables > `.env` > `./deaiify.toml` > defaults.
+Project-level settings live in `deaiify.toml` in the working directory (template:
+[`deaiify.toml.example`](deaiify.toml.example); `deaiify doctor` prints the keys actually in effect).
+Secrets — API keys and DSNs — are read only from the environment or `.env`, never from the config file.
 
 ## Engineering and tests
 
 | Item | Status |
 |---|---|
 | Scoring engine | 8 dimensions, 961 bilingual terms, 7 registers; target < 100 ms for 10k characters (measured ~30 ms) |
-| Backend tests | `134 passed, 1 skipped` (pytest; API, engine, corpus, privacy, batch) |
-| Frontend tests | 23 Vitest unit tests + Playwright e2e (scoring, rewrite, diff, privacy persistence) |
+| Backend tests | `179 passed, 1 skipped` (pytest; API, engine, corpus, privacy, batch, CLI, config) |
+| Frontend tests | 34 Vitest unit tests + 26 Playwright e2e cases (scoring, rewrite, diff, privacy persistence) |
 | CI | 5 jobs: encoding check, ruff + pytest, PostgreSQL + Redis integration, web lint/build/unit/e2e, uv drift probe |
 | Regression gate | AI corpus mean ≥ 65, human corpus mean ≤ 35; thresholds are not adjusted to make tests pass |
 | Delivery | Docker Compose, multi-arch GHCR images, REST API, CLI, pre-commit checks |
@@ -169,6 +187,8 @@ apps/api       FastAPI + SQLAlchemy 2, REST API, scoring engine and CLI
 docker/        Dockerfile.api / Dockerfile.web, multi-stage, non-root
 corpus/        Gold corpus for AI ≥65 / human ≤35 regression
 docs/          Design document and screenshots
+scripts/       check-env.mjs — environment self-check (pnpm check:env)
+deaiify.toml.example  Project-level config template (copy to deaiify.toml; git-ignored)
 ```
 
 ## Contributing

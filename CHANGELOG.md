@@ -11,10 +11,55 @@
 - Web 新增 `/styles` 风格管理页，自定义风格保存后立即出现在工作台风格选择器
 - 改写 / 批量 / CLI 均可按 id 使用自定义风格；`/styles` 在 DB 故障时降级为只返回内置风格
 - 自定义风格测试：后端 CRUD / 内置保护 / prompt 注入，前端表单校验单测，e2e 页面可达性
+- `deaiify.toml` 项目级配置层：优先级为 CLI 参数 > 环境变量 > `.env` > `./deaiify.toml` > 默认值；
+  API key / DSN 等敏感项不读配置文件（兑现 docs §11 的承诺，模板见 `deaiify.toml.example`）
+- CLI 补齐 `deaiify lex add` 与 `deaiify lex import`（CSV / JSON），`lex` 五个子命令全部可用
+- `deaiify serve --api-docs`：OpenAPI 文档页默认关闭（`/docs`、`/openapi.json` 均 404），需要时显式打开
+- `deaiify doctor` 打印 `deaiify.toml` 的生效来源与键名，配置文件是否被读到可直接验证
+- 过期历史清理接进启动链路：进程启动时清一次，长跑进程按 `DEAIIFY_HISTORY_PURGE_INTERVAL_S`
+  （默认 3600 秒，`0` = 只清一次）周期执行——此前 `services/history.py:purge_expired` 只有测试在调
+- `/health` 增加 `batch` 段：暴露进程内批量结果缓存占用与 `max_jobs`，让「重启会丢正文」可见
+- `/lexicon` 页补词库元信息编辑：改名、描述、语言（后端早有 `PATCH /lexicons/{id}`，前端一直没入口）
+- `/health` 增加 `store_mode`（`never` | `optin`），工作台据此显示「保存这次原文」勾选——
+  此前 `DEAIIFY_STORE=optin` 在 Web 端根本存不下原文：`/history` 的文案让用户"去勾选"，
+  而那个勾选框从来没实现过（`openRewriteStream` 从未传 `store`）
+- **自定义词库真正参与评分**：`/analyze`、`/rewrite`、`/rewrite/stream`、`/batch` 全部接受
+  `lexicon_ids`，工作台与 `/batch` 页加了词库 chip；改写侧同时作用于 prompt 禁词表
+  （只取 `cliches` / `vague` 两层）、`score_before` 与闸门重评分。此前 `/lexicon` 页能把词条
+  写进库，但 Web 端从未把 id 发给后端，自定义词库在编辑器里完全不起作用
+- CLI `analyze` / `rewrite` / `batch` 新增 `--lexicon/-l`（可重复，支持词库名或 id）；
+  内置停用清单在 CLI 侧也始终生效。此前 `lex add` / `lex disable` 写进库后对自己无效
+- `services/lexicons.load_terms_by_refs()`：API 与 CLI 共用的词库解析入口（先按 id 再按名称，
+  认不出的 ref 静默跳过）；`main.py` 与 CLI 写库前共用 `db/schema.py:init_schema()`
+
+### 修复
+
+- **自定义词条的检测层被丢弃**：`services/lexicons.py` 的 `_term_row()` 校验了 `layer` 却没写进
+  `LexiconTerm`，导致所有自定义词条（API 与 CLI 两条写入路径）都退化成 `cliches` 层，
+  归错检测器、命中数与分数随之偏移
+- **`ruff format --check` 在 CI 上红**：`api/routers/catalog.py` 的 `delete_style` 签名需收成一行
+- **「一键清除」在 SQLite 下不兑现**：`DELETE /history` 只逻辑删行、不回收文件页，被删原文仍可能留在
+  空闲页里。改为删除后补一次 `VACUUM`（独立 AUTOCOMMIT 连接；PG 侧交给 autovacuum）
+- **`PATCH` 无法清空可选文本字段**：`PATCH /styles/{id}` 与 `PATCH /lexicons/{id}` 都把请求体按
+  `if v is not None` 过滤，于是显式传 `null` 想清空描述会被当成"没传"——前端把描述删空后保存成功
+  却什么都没变。改为用 `model_fields_set` / `exclude_unset=True` 判断"是否显式提供"，只对 NOT NULL 列
+  （`name` / `prompt` / `lang`）丢弃 `None`
+- **CLI 在全新机器上写库直接崩**：建表只发生在 API 的 `lifespan` 里，`deaiify lex add` 会报
+  `no such table: lexicons`。抽出 `db/schema.py:init_schema()` 由两边共用，写库命令先跑一次幂等建表
+- 文档与实现对齐：§9 仓库结构补 `/batch`、`/styles` 页、`e2e/`、去掉不存在的 `migrations/` 与
+  `scripts/*.ps1`；§11 命令表按实际 CLI 重写并新增 §11.1 `deaiify.toml`、§11.2 文档页开关；
+  §8.1 澄清 `settings` / `api_keys` 两张表是 v1.1 规划（当前无对应模型）；
+  §4.3 / §10.1 纠正"隐私开关在设置页"——它是部署级环境变量 `DEAIIFY_STORE`，UI 只有单次勾选；
+  §6.5 补「批量不提供 opt-in」的隐私理由；§3.1 / §10.2 / §10.4 标注 react-query、
+  shadcn/radix、zod、lucide、`@node-rs/jieba` 为「评估过但未引入」；§7.4 错误码表按
+  `api/errors.py` 与实际 `ApiError` 调用点补全（去掉不存在的 `text_too_long`）；
+  README 中英 / compose 补 `DEAIIFY_API_DOCS` 默认关闭说明
 
 ### 文档
 - 重做中英文 README：卖点、真实截图、架构图、测试数据、设计取舍与已知限制
 - 新增改写 Diff 截图、静态架构图与社交预览图（`docs/assets/`）
+- 测试计数校准（以实测为准）：后端 179 passed / 1 skipped，前端 34 个 Vitest，e2e 26 例
+  （`npx playwright test --list` 为准；`smoke.spec.ts` 里 5 个页面可达用例由 `for` 循环生成）
 
 ## [0.2.0] - 2026-11-23
 
@@ -23,7 +68,7 @@
 - 供应商预设新增「商汤日日新 Token Plan」（`https://token.sensenova.cn/v1`，OpenAI 兼容；该网关同时路由 deepseek/kimi/glm 等模型），预设总数 10 个
 - 批量任务 `POST /batch` + `GET /batch/{job_id}`（进度持久化、部分失败、刷新恢复、服务重启对账）
 - Web 端 `/batch` 批量页（粘贴多段或选多文件、900ms 轮询、job_id 写进 URL、逐条结果表）
-- Playwright e2e 冒烟 22 例（`apps/web/e2e/`），接进 CI 的 `web` job
+- Playwright e2e 冒烟用例（`apps/web/e2e/`，随版本增长，**当前 26 例**：smoke 11 / editor 6 / rewrite 4 / privacy 3 / lexicon 2），接进 CI 的 `web` job
 - e2e 改写链路：`.github/scripts/fake_upstream.py` 假上游（标准库实现，OpenAI 兼容 + SSE），
   覆盖「改写 → 采纳 → Diff → 撤销 → 分数下降」全链路，CI 无需任何模型凭据
 - e2e 隐私落库检查：跑真实 `/rewrite` 后断言 `/history` 里 `stored_text` 恒 null、
