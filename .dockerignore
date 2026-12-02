@@ -17,6 +17,7 @@ _tmpdata
 .pnpm-data
 .acl-recovery
 .probe-dir
+.screenshots
 
 # —— 构建产物 ——
 .next
