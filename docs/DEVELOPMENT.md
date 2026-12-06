@@ -805,11 +805,12 @@ event: done     data: {"versions":2,"elapsed_ms":8421}
 | 400 | `invalid_style` | 风格 id 不存在；或自定义风格 `name`/`prompt` 为空/超长 |
 | 400 | `builtin_style` | 试图改/删内置 5 种风格 |
 | 400 | `invalid_term` / `invalid_import` | 词条层名/正则/权重不合法；导入内容解析失败 |
+| 400 | `terms_limit` | 单个词库超过 500 条（`services/lexicons.py` 的 `_MAX_TERMS_PER_LEXICON`） |
 | 400 | `invalid_provider` / `provider_limit` | 供应商 `kind` 未知；已配置数达上限（20） |
 | 400 | `invalid_request` | `PATCH` 请求体没有可更新字段 |
 | 400 | `invalid_batch` | 批量超 50 条 / 单条超字数上限 |
 | 401 | `unauthorized` | 配置了 API key 但缺失/错误 |
-| 404 | `not_found` | 词库/词条/风格/供应商/批量任务不存在 |
+| 404 | `not_found` | 词库/词条/风格/供应商/批量任务/历史记录不存在 |
 | 422 | `validation_error` | schema 不符 |
 | 429 | `rate_limited` | 限流（默认 60 req/min/IP） |
 | 502 | `provider_error` | 上游模型返回错误（附上游状态码） |
@@ -819,6 +820,16 @@ event: done     data: {"versions":2,"elapsed_ms":8421}
 | — | `http_error` | 其余 HTTP 异常的兜底 code（如 405/413） |
 
 错误体统一：`{"error": {"code": "...", "message": "...", "request_id": "..."}}`。
+
+> **实现注记（2026-12-06）**：`apps/api/src/deaiify/api/errors.py` 的 `HTTP_CODE_MAP` 只有
+> **8 条**（`invalid_text` / `invalid_style` / `unauthorized` / `validation_error` /
+> `rate_limited` / `provider_timeout` / `provider_error` / `model_unavailable`）。
+> 上表其余 code 都是调用点显式传 status，靠 `ApiError(code, msg, status)` 的第三参数与
+> `HTTP_CODE_MAP.get(code, 400)` 的兜底——所以新加 code 时**必须自己写对状态码**，
+> 忘了写就会被默默归到 400。这张表按源码里实际出现的 13 个 `ApiError` code 核对过；
+> `terms_limit` 是词库上限 500 条（`_MAX_TERMS_PER_LEXICON`）、`provider_limit` 是
+> 供应商上限 20 条（`services/providers.py` 的 `_MAX_CONFIGS`），两者名字像但管的是
+> 不同东西。
 
 ### 7.5 鉴权与限流
 
