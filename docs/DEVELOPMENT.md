@@ -641,6 +641,25 @@ class ModelProvider(Protocol):
   `store_text=False`（`services/batch.py:_record_history`）。一次 50 条批量落 50 份原文
   是用户没逐个确认过的，与"每次显式勾选"的隐私语义冲突。需要留档时用单篇改写。
 
+> **实现注记（2026-12-06）**：状态机容易读岔，两套词表要分清——`BatchJob.status`（任务级）
+> 是 `queued → running → done | failed`，而 `results_json` 里**每条**的 `status` 是
+> `pending → running → ok | failed`。前端 `apps/web/components/batch-page.tsx` 的
+> `STATUS_LABEL` 就是按条级这套渲染的（「排队中/改写中/完成/失败」）。
+>
+> - 落库时机是**每条 `finally` 里都 `_save_results()`**（`batch.py:273-275`），不是末尾一次性写；
+>   但写的是**去掉 `text` 的副本**（`payload = [{k: v for k, v in row.items() if k != "text"} …]`），
+>   正文只在 `_RESULTS` 那份内存副本里；
+> - `payload_json` 每条只有 `{title, len, sha256[:16]}`，`results_json` 每条只有
+>   `index/title/status/分数/delta/gate/gate_reason/attempts/error`——**两处都不含正文**，
+>   所以「刷新页面进度不丢」成立，「重启后正文拿不回来」也成立；
+> - `_MAX_JOBS = 20`（对外别名 `MAX_JOBS`，`/health` 的 `batch.max_jobs` 就是它）：
+>   DB 与内存**同步裁剪**，超出的老任务连元信息一起被删；
+> - 「有成功就 done」的判据是 `failed < len(rows)`；**全批失败**才把任务标 `failed`，
+>   并把第一条条目错误拼进 `error`（`全部 N 条均失败：<第一条原因>`），避免前端只看到「失败」；
+> - 「Redis 留给限流/缓存」是**当时的打算**，现状要更保守：`redis_url` 全项目只被
+>   `check_redis()`（`api/routers/health.py:34`）与 `deaiify doctor` 用到，限流仍是
+>   `api/ratelimit.py` 的进程内滑动窗口，缓存是 `catalog.py` 的模块级 `_cache`。
+
 ---
 
 ## 7. REST API 设计
