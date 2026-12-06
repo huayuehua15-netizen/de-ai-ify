@@ -783,7 +783,10 @@ api_keys(id TEXT PK, name TEXT, key_hash TEXT, prefix TEXT, scopes TEXT,
 - 过期清理：`DEAIIFY_HISTORY_TTL_DAYS` 只对 optin 模式生效（never 模式不写 `expires_at`）。
   进程启动时清一次，长跑进程按 `DEAIIFY_HISTORY_PURGE_INTERVAL_S`（默认 3600 秒）周期清理；
   设为 `0` 表示只在启动时清一次；
-- 日志脱敏：uvicorn 访问日志只记路径与状态，**不记 body**；应用日志经 redaction 过滤器截断 `text` 字段；
+- 日志脱敏：uvicorn 访问日志只记路径与状态，**不记 body**；应用侧根本没有 `logging`
+  调用（`apps/api/src/` 全仓零 `getLogger`），仅有的 7 处 `print` 打的是计数与异常类型
+  （见 `main.py` / `services/secrets.py`），所以正文不出现在任何日志里。此处原先写「经
+  redaction 过滤器截断 `text` 字段」——那个过滤器从未存在，是描述过强（2026-12-06 校准）；
 - lite 模式下 `DATABASE_URL` 指向的 SQLite 文件目录权限建议 `600`（Windows 下置于用户私有目录）；标准栈走 PG，凭据由 compose 注入不落库。
 
 ---
@@ -1060,10 +1063,12 @@ DEAIIFY_REDIS_URL=redis://127.0.0.1:6380/0   # 标准栈健康检查；当前不
 # DEAIIFY_REDIS_URL=                 # 空 = 不检查 Redis
 DEAIIFY_API_KEY=                   # 空 = 不鉴权
 DEAIIFY_RATE_LIMIT_PER_MIN=60
+DEAIIFY_API_DOCS=0                 # 1 = 挂 /docs 与 /openapi.json（默认关，见 §7.1）
 
 # —— 隐私 ——
 DEAIIFY_STORE=never                # never | optin（默认 never）
 DEAIIFY_HISTORY_TTL_DAYS=          # optin 时可选
+DEAIIFY_HISTORY_PURGE_INTERVAL_S=3600  # 过期历史清理周期；0 = 只在启动时清一次
 
 # —— 密钥加密主密钥（见 §14.2）——
 DEAIIFY_SECRET_KEY=                 # 留空则落盘到下面的文件；多副本/迁移必须显式设
@@ -1081,7 +1086,12 @@ DEAIIFY_DEFAULT_MODEL=
 DEAIIFY_MAX_TEXT_CHARS=20000
 DEAIIFY_BATCH_CONCURRENCY=3
 DEAIIFY_REWRITE_TIMEOUT_S=120
+DEAIIFY_WEIGHTS_FILE=              # 空 = 用包内置 weights.json（见 §5.4）
 ```
+
+> 这张表与 `.env.example` 一一对应；`DEAIIFY_SECRET_KEY` / `DEAIIFY_SECRET_FILE`
+> 由 `services/secrets.py` 用 `os.getenv` 直读（不进 `Settings`，因此也不进
+> `deaiify.toml`），其余 21 个都是 `Settings` 字段，可写进项目级配置（§11.1）。
 
 ---
 

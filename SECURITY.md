@@ -38,7 +38,7 @@
 
 - **默认不保存原文**：`DEAIIFY_STORE=never` 时，改写历史只落哈希、长度、分数，`stored_text` 恒为 NULL
 - 仅在 `optin` 模式且请求显式勾选 `store=true` 时才落原文
-- 日志不记录请求体（`text` 字段经 redaction 过滤）
+- 日志不记录请求体：应用侧没有任何 `logging` 调用，仅有的 `print` 打计数与异常类型
 
 ### API Key 存储
 
