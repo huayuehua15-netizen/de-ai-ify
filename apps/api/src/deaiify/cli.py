@@ -647,7 +647,7 @@ def lex_disable(
 ) -> None:
     """停用/恢复内置词条（写入数据库，Web 与 API 共用）。"""
     from deaiify.db.session import get_session_factory
-    from deaiify.services.lexicons import list_disabled, set_disabled
+    from deaiify.services.lexicons import set_disabled
 
     async def _run() -> list[str]:
         await _ensure_schema()
@@ -663,8 +663,6 @@ def lex_disable(
     action = "恢复" if restore else "停用"
     typer.secho(f"已{action}：{', '.join(terms)}", fg=typer.colors.GREEN)
     typer.echo(f"当前停用清单（{len(remaining)} 条）：{', '.join(remaining) or '（无）'}")
-
-    _ = list_disabled  # 保持导入可见，便于扩展
 
 
 # ============================================================

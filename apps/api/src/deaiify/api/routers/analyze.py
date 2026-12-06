@@ -43,5 +43,5 @@ async def analyze_endpoint(
             f"文本超过 {settings.max_text_chars} 字上限（可通过 DEAIIFY_MAX_TEXT_CHARS 调整）",
         )
     extra, disabled = await _lexicon_context(session, req.lexicon_ids)
-    # store 请求字段仅影响历史（analyze 不落库，findings 原文片段永不出网/落库）
+    # 评分不落库：analyze 从不写 rewrite_history，findings 原文片段永不出网/落库
     return analyze(req.text, lang=req.lang, extra_terms=extra, disabled=disabled)

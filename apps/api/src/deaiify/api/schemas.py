@@ -13,10 +13,6 @@ class AnalyzeRequest(BaseModel):
         max_length=20,
         description="启用的自定义词库 id（M4；DB 不可达时自动忽略并用内置词库）",
     )
-    store: bool = Field(
-        default=False,
-        description="是否保存原文（隐私默认 never；仅影响历史，见 docs §8.2）",
-    )
 
 
 class ModelChoice(BaseModel):
