@@ -59,6 +59,10 @@
 - **`/analyze` 的 `store` 字段没有消费者**：`AnalyzeRequest.store` 声明了却从未被读取
   （`routers/analyze.py` 自己注明"analyze 不落库"），前端也从不发送。删掉该字段，
   docs §7.2 的 `/analyze` 示例体同步去掉 `"store": false`——免得读者以为评分也会存原文
+- **provider 层的两个零引用死代码**：`providers/base.py` 的 `_iter_to_text` 与 `ProviderCapabilities`
+  全仓无调用点（`capabilities()` 也从未进入 `ModelProvider` 协议），删掉；`dataclasses.field` 随之不再需要
+- **`api/ratelimit.py` 的 docstring 在说谎**：写着"Redis 令牌桶在 M4 以同一接口接入"，M4 早已过去
+  且未接入。改为如实描述进程内语义（重启清零、多 worker 各自计数），并说明接口为何保持 `allow(key) -> bool`
 - 文档与实现对齐：§9 仓库结构补 `/batch`、`/styles` 页、`e2e/`、去掉不存在的 `migrations/` 与
   `scripts/*.ps1`；§11 命令表按实际 CLI 重写并新增 §11.1 `deaiify.toml`、§11.2 文档页开关；
   §8.1 澄清 `settings` / `api_keys` 两张表是 v1.1 规划（当前无对应模型）；
@@ -67,6 +71,10 @@
   shadcn/radix、zod、lucide、`@node-rs/jieba` 为「评估过但未引入」；§7.4 错误码表按
   `api/errors.py` 与实际 `ApiError` 调用点补全（去掉不存在的 `text_too_long`）；
   README 中英 / compose 补 `DEAIIFY_API_DOCS` 默认关闭说明
+- §6.4 模型适配层接口按 `providers/base.py` 的真实形状重写（去掉从未实现的 `capabilities()` 与
+  `response_format`，补 `configured()`、`tuple[str, Usage]` 返回值、`stop_after_attempt(3)` 的重试口径）；
+  §6.5 的"客户端断连"改为如实描述 `sse-starlette` 的 `cancel_on_finish` 机制；§5.2 澄清 `jieba`
+  全项目零 import
 
 ### 文档
 - 重做中英文 README：卖点、真实截图、架构图、测试数据、设计取舍与已知限制

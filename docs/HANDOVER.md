@@ -212,12 +212,13 @@ node node_modules/@playwright/test/cli.js test
 - **批量不提供 opt-in**：即便 `DEAIIFY_STORE=optin`，批量条目的历史行固定 `store_text=False`。一次 50 条批量落 50 份原文，用户没逐个确认过，与"每次显式勾选"的隐私语义冲突。
 - **限流与批量队列都是进程内**，多副本部署时各自独立。Redis 目前**只参与健康检查**。
 - **英文不做文体细分**；corpus 未按文体分层。
-- **`jieba` 在依赖里但零 import**：`apps/api/src/deaiify/engine/segment.py:80` 的注释说它"保留给词库导入与 CLI 场景"，但这两处实测也都没用到。删依赖要单独验证 `uv.lock`。
+- **`jieba` 在依赖里但零 import**：`apps/api/src/deaiify/engine/segment.py:80` 的注释已改为如实说明（此前写"保留给词库导入与 CLI 场景"，但这两处实测也都没用到）。删依赖要单独验证 `uv.lock`。
 
 ### 4.3 小的代码卫生（做了不亏，但不是债务）
 
 - `apps/web/lib/api.ts` 的 `fetchModels()` 与 `fetchLexicon(id)` **零调用点**（已加 `@remarks` 注释说明为什么保留：后端端点真实存在，`fetchModels` 会真的探上游所以工作台走 `/providers`）。
 - `apps/api/src/deaiify/cli.py` 的 `lex_disable` 末尾曾有死代码 `_ = list_disabled  # 保持导入可见，便于扩展`，已删（连同那个只为它存在的导入）；顺带删掉 `AnalyzeRequest.store`——`routers/analyze.py` 自己写着"analyze 不落库"，这个字段从来没有消费者。
+- `apps/api/src/deaiify/providers/base.py` 的 `_iter_to_text()` 与 `ProviderCapabilities` 已删（零引用，`capabilities()` 从未进入协议）；`api/ratelimit.py` 的 docstring 已改为如实描述进程内语义。
 - `docs/DEVELOPMENT.md` §8.1 里 `settings` / `api_keys` 两张表是 **v1.1 规划**，当前无对应模型。
 
 ---

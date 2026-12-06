@@ -1,9 +1,10 @@
 # de-ai-ify 开发文档
 
-> **文档版本** v0.6 · **最后更新** 2026-12-01（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
+> **文档版本** v0.7 · **最后更新** 2026-12-06（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
 > **一句话**：一个可完全自托管的开源工具，用于检测并去除 AI 生成文本的"AI 味"，让 AI 辅助写作更自然、更具体、更像人写的。
 > **修订**
-> - **v0.6（2026-12-01）**：补齐 §11 承诺但未实现的 CLI 契约——`deaiify.toml` 配置层（优先级 env > .env > TOML > 默认值，敏感项不读配置文件）、`lex add` / `lex import`、`serve --api-docs`（文档页默认关闭）；修 `_term_row` 丢弃 `layer` 字段的 bug（自定义词条曾全部退化为 `cliches` 层）。同步 §9 仓库结构、§15 测试计数（后端 180、前端 34、e2e 26）与 §11 命令表。同时兑现两处「文档有、代码无」的承诺：`purge_expired` 接进启动钩子并按 `DEAIIFY_HISTORY_PURGE_INTERVAL_S` 周期执行；`DELETE /history` 在 SQLite 下补 `VACUUM`（§8.2）。`/health` 增加 `batch` 段暴露进程内结果缓存占用；`/lexicon` 页补词库改名/描述/语言编辑（原先后端有 `PATCH` 而前端无入口）。另修 `PATCH /styles` 与 `PATCH /lexicons` 无法清空可选文本字段的静默 bug（显式 `null` 曾被当成"没传"）。最后补上第三处「文档有、代码无」：`/health` 暴露 `store_mode`，工作台在 `optin` 下给出「保存这次原文」勾选——此前 Web 端从未传 `store`，`optin` 模式在 UI 上等于没开（§4.3、§10.1）。
+> - **v0.7（2026-12-06）**：补齐三处「文档写了、代码没有」的契约——`DELETE /history/{id}` 单条删除（§4.3 自 v0.1 就承诺，实现里只有一键清除，现补端点 + `/history` 每行删除按钮）；`apps/web/proxy.ts` 服务端注入 `Authorization`（否则一开 `DEAIIFY_API_KEY` 网页全线 401，见 §7.5、§12.2）；`/health` 暴露 `store_mode` 让工作台在 `optin` 下显示单次保存勾选（§7.1、§10.1）。清理 provider 层零引用死代码（`_iter_to_text` / `ProviderCapabilities`）并修 `api/ratelimit.py` 的过时 docstring。按代码重写 §6.4 模型适配层接口、§6.5 客户端断连机制、§5.2 `jieba` 说明。测试基线校准为后端 180、前端 38、e2e 26。
+> - **v0.6（2026-12-01）**：补齐 §11 承诺但未实现的 CLI 契约——`deaiify.toml` 配置层（优先级 env > .env > TOML > 默认值，敏感项不读配置文件）、`lex add` / `lex import`、`serve --api-docs`（文档页默认关闭）；修 `_term_row` 丢弃 `layer` 字段的 bug（自定义词条曾全部退化为 `cliches` 层）。同步 §9 仓库结构、§15 测试计数与 §11 命令表。同时兑现两处「文档有、代码无」的承诺：`purge_expired` 接进启动钩子并按 `DEAIIFY_HISTORY_PURGE_INTERVAL_S` 周期执行；`DELETE /history` 在 SQLite 下补 `VACUUM`（§8.2）。`/health` 增加 `batch` 段暴露进程内结果缓存占用；`/lexicon` 页补词库改名/描述/语言编辑（原先后端有 `PATCH` 而前端无入口）。另修 `PATCH /styles` 与 `PATCH /lexicons` 无法清空可选文本字段的静默 bug（显式 `null` 曾被当成"没传"）。最后补上第三处「文档有、代码无」：`/health` 暴露 `store_mode`，工作台在 `optin` 下给出「保存这次原文」勾选——此前 Web 端从未传 `store`，`optin` 模式在 UI 上等于没开（§4.3、§10.1）。
 > - **v0.5（2026-11-24）**：自定义改写风格落地——`rewrite_styles` 表 + `/styles` CRUD + Web `/styles` 页；内置 5 种保持只读（代码内定义）。改写/批量/CLI 均可按 id 使用自定义风格（§6.1、§7.1、§8.1、§10.1）。
 > - **v0.4（2026-11-23）**：按代码实现修正存储/限流/前端类型的描述——Redis 当前只参与健康检查，限流与批量队列都在进程内（§3.2、§3.3、§4.1、§7.5、§12.3、§16 R7）；`packages/api-types` 代码生成未落地，前端类型为手写（§7.1）。补 v0.2.0 发布状态。
 > - **v0.3（2026-11-23）**：把 §15 全部实现注记同步到最新——M2 接入商汤日日新 Token Plan 并补齐真实改写实测（§15 M2）；M3 e2e 扩到四个 spec、假上游与隐私落库检查接进 CI（§13、§14.3、§15 M3）；M4 批量真机端到端实测、措辞改为"10 段文本"（§15 M4）；M5 CI/Docker 全绿实测记录（§15 M5）。并修正若干文档与实现不一致处：内置风格为 5 种（`custom` 未实现）、供应商预设 10 个（含商汤日日新）、`.pre-commit-config.yaml` 的实际内容（ruff + UTF-8 编码自检 + Conventional Commits，无 prettier）。
@@ -350,7 +351,7 @@ class AnalysisResult(BaseModel):
 ### 5.2 分句与分词
 
 - **分句**（中英统一规则）：按 `。！？；…\n` 与 `.!?;\n` 切分，保留起止 offset；引号/省略号内不切；
-- **词数统计**：近似算法——英文按正则词元、中文按 1.6 字/词折算（**不走分词**，为的是守住 100ms 性能预算；`jieba` 依赖保留给词库导入与 CLI 场景）；
+- **词数统计**：近似算法——英文按正则词元、中文按 1.6 字/词折算（**不走分词**，为的是守住 100ms 性能预算）；`jieba` 已在 `pyproject.toml` 声明但**全项目零 import**，属可裁掉的 9MB 依赖（`uv sync --no-install-package jieba` 可跳过安装，见 §3.1 实现注记）；
 - 语言判定：CJK 字符占比 ≥ 15% → `zh`，否则 `en`（可由调用方显式覆盖）。
 
 ### 5.3 八个评分维度（各维 0–100，权重见 5.4）
@@ -520,18 +521,19 @@ User 模板：`{style_constraints}` + 原文（用 `<<<ORIGINAL` / `ORIGINAL<<<`
 
 ```python
 class ModelProvider(Protocol):
-    name: str                                   # "openai" | "anthropic" | "ollama" | "compatible"
-    async def stream(self, req: ModelRequest) -> AsyncIterator[str]: ...
-    async def complete(self, req: ModelRequest) -> str: ...          # 非流式（闸门/批量用）
-    async def list_models(self) -> list[ModelInfo]: ...              # 供 /models 端点
-    def capabilities(self) -> Capabilities:                          # streaming/json_mode/vision
-        ...
+    name: str                                   # "openai" | "anthropic" | "ollama"
+    def configured(self) -> bool: ...
+    async def complete(self, req: ModelRequest) -> tuple[str, Usage]: ...  # 非流式（闸门/批量用）
+    def stream(self, req: ModelRequest) -> AsyncIterator[str]: ...
+    async def list_models(self) -> list[ModelInfo]: ...                    # 供 /models 端点
 ```
 
-- `ModelRequest`：`model`、`messages`、`temperature`(默认 0.7)、`max_tokens`、`timeout`(默认 120s)、`response_format`；
-- **重试**：`tenacity` 指数退避，仅对 429/5xx/超时重试，最多 2 次；
-- **端点配置**：`OPENAI_BASE_URL` 让用户填 vLLM/DeepSeek/OpenRouter/Ollama 兼容口，即"OpenAI 兼容"算第四类 provider 而非独立实现；
-- **健康探测**：启动时各 provider `/models` 探测，UI 模型下拉按可达性分组显示。
+- `ModelRequest`：`messages`、`model`、`temperature`(默认 0.7)、`max_tokens`(默认 4096)、`timeout`(默认取 `DEAIIFY_REWRITE_TIMEOUT_S`，120s)；
+- **重试**：`tenacity` 指数退避（`multiplier=0.3, max=2, stop_after_attempt(3)`，即 1 次 + 最多 2 次重试），仅对 `provider_timeout` / `rate_limited` / `provider_error(502)` 重试；**流式不重试**；
+- **端点配置**：`DEAIIFY_OPENAI_BASE_URL` 让用户填 vLLM/DeepSeek/OpenRouter 兼容口，即"OpenAI 兼容"算第一类 provider 的变体而非独立实现；
+- **健康探测**：`/models` 端点并行探测各 provider（4s 超时、30s 缓存），UI 模型下拉按可达性分组显示。启动时只预 import 三个 provider 模块（anthropic SDK ~9s），不构造实例。
+
+> **实现注记（2026-12-06）**：早期设计稿里还有 `capabilities() -> Capabilities`（streaming/json_mode/vision）与 `response_format`，但三个 provider 都没用到，已从代码中移除，本节的接口即当前 `providers/base.py` 的真实形状。
 
 ### 6.5 流式与批量
 
@@ -539,7 +541,7 @@ class ModelProvider(Protocol):
 
 - 改写：逐 chunk 下发，前端打字机渲染；
 - 流结束后**必须**下发一条 `event: score`（改写后的分数与 Δ），再 `event: done`；
-- 客户端断开：`request.is_disconnected()` 轮询，断开即取消上游模型请求（止损 token）。
+- 客户端断开：`sse-starlette` 的 `EventSourceResponse` 自带 `cancel_on_finish`（监听 `http.disconnect` 后 cancel 生成器），生成器被取消即中止上游 `provider.stream()` 的 HTTP 请求（止损 token）。**不需要在生成器里手写 `request.is_disconnected()` 轮询**，早期设计稿的写法仅是等价思路。
 
 **批量**
 
