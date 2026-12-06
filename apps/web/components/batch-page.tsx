@@ -20,6 +20,7 @@ import { ApiError, createBatch, fetchBatchJob, fetchLexicons, fetchProviderConfi
 import { buildBundle, bundleFileName, exportableItems, safeFileName } from "@/lib/batch-export";
 import { makeDraft, splitDrafts, type DraftItem } from "@/lib/batch-split";
 import { latencyHint } from "@/lib/model-hint";
+import { MAX_LEXICONS, atCapBlocking, toggleCapped } from "@/lib/selection";
 import type { BatchItemOut, BatchJobOut, Lexicon, ProviderConfig, StyleOut } from "@/lib/types";
 
 const BTN_GHOST =
@@ -353,24 +354,26 @@ export function BatchPage() {
                 <div className="flex flex-wrap gap-1.5">
                   {lexicons.map((lex) => {
                     const on = lexiconIds.includes(lex.id);
+                    const blocked = atCapBlocking(lexiconIds, lex.id, MAX_LEXICONS);
                     return (
                       <button
                         key={lex.id}
                         type="button"
                         aria-pressed={on}
-                        title={lex.description ?? `${lex.terms.length} 条词条`}
+                        aria-disabled={blocked || undefined}
+                        title={
+                          blocked
+                            ? `最多同时引用 ${MAX_LEXICONS} 个词库（后端上限）`
+                            : (lex.description ?? `${lex.terms.length} 条词条`)
+                        }
                         onClick={() =>
-                          setLexiconIds((prev) =>
-                            prev.includes(lex.id)
-                              ? prev.filter((x) => x !== lex.id)
-                              : [...prev, lex.id],
-                          )
+                          setLexiconIds((prev) => toggleCapped(prev, lex.id, MAX_LEXICONS))
                         }
                         className={`rounded-full border px-2.5 py-1 text-xs transition-all ${
                           on
                             ? "border-sky-600 bg-sky-600 font-medium text-white dark:border-sky-400 dark:bg-sky-400 dark:text-sky-950"
                             : "border-dashed border-zinc-300 bg-white text-zinc-500 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400"
-                        }`}
+                        } ${blocked ? "cursor-not-allowed opacity-40" : ""}`}
                       >
                         {lex.name}
                       </button>

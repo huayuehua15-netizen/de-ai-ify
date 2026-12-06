@@ -26,6 +26,7 @@ import {
 } from "@/lib/api";
 import { openRewriteStream } from "@/lib/sse";
 import { latencyHint } from "@/lib/model-hint";
+import { MAX_LEXICONS, MAX_STYLES, atCapBlocking, toggleCapped } from "@/lib/selection";
 import type {
   AnalysisResult,
   Finding,
@@ -404,15 +405,13 @@ export function Workspace() {
       : null;
 
   const toggleStyle = (id: string) => {
-    setSelectedStyles((prev) =>
-      prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id],
-    );
+    // 上限 6 与 RewriteRequest.styles 的 max_length 对齐：不设限的话
+    // 内置 5 种 + 2 个自定义全勾上就是 7，提交时 pydantic 直接 422
+    setSelectedStyles((prev) => toggleCapped(prev, id, MAX_STYLES));
   };
 
   const toggleLexicon = (id: string) => {
-    setSelectedLexicons((prev) =>
-      prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id],
-    );
+    setSelectedLexicons((prev) => toggleCapped(prev, id, MAX_LEXICONS));
   };
 
   return (
@@ -433,18 +432,24 @@ export function Workspace() {
               )}
               {styles.map((s) => {
                 const on = selectedStyles.includes(s.id);
+                const blocked = atCapBlocking(selectedStyles, s.id, MAX_STYLES);
                 return (
                   <button
                     key={s.id}
                     type="button"
-                    title={s.description}
+                    title={
+                      blocked
+                        ? `最多同时改写 ${MAX_STYLES} 种风格（后端上限），先取消一个`
+                        : s.description
+                    }
                     aria-pressed={on}
+                    aria-disabled={blocked || undefined}
                     onClick={() => toggleStyle(s.id)}
                     className={`rounded-full border px-2.5 py-1 text-xs transition-all ${
                       on
                         ? "border-zinc-900 bg-zinc-900 font-medium text-white shadow-sm dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
                         : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
-                    }`}
+                    } ${blocked ? "cursor-not-allowed opacity-40" : ""}`}
                   >
                     {s.name}
                   </button>
@@ -462,18 +467,24 @@ export function Workspace() {
               <div className="flex flex-wrap gap-1.5">
                 {lexicons.map((lex) => {
                   const on = selectedLexicons.includes(lex.id);
+                  const blocked = atCapBlocking(selectedLexicons, lex.id, MAX_LEXICONS);
                   return (
                     <button
                       key={lex.id}
                       type="button"
-                      title={lex.description ?? `${lex.terms.length} 条词条`}
+                      title={
+                        blocked
+                          ? `最多同时引用 ${MAX_LEXICONS} 个词库（后端上限）`
+                          : (lex.description ?? `${lex.terms.length} 条词条`)
+                      }
                       aria-pressed={on}
+                      aria-disabled={blocked || undefined}
                       onClick={() => toggleLexicon(lex.id)}
                       className={`rounded-full border px-2.5 py-1 text-xs transition-all ${
                         on
                           ? "border-sky-600 bg-sky-600 font-medium text-white shadow-sm dark:border-sky-400 dark:bg-sky-400 dark:text-sky-950"
                           : "border-dashed border-zinc-300 bg-white text-zinc-500 hover:border-zinc-400 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:bg-zinc-800"
-                      }`}
+                      } ${blocked ? "cursor-not-allowed opacity-40" : ""}`}
                     >
                       {lex.name}
                     </button>
