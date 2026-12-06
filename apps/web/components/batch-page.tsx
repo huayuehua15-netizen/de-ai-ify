@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
 import { ApiError, createBatch, fetchBatchJob, fetchLexicons, fetchProviderConfigs, fetchStyles } from "@/lib/api";
+import { buildBundle, bundleFileName, exportableItems, safeFileName } from "@/lib/batch-export";
 import { makeDraft, splitDrafts, type DraftItem } from "@/lib/batch-split";
 import type { BatchItemOut, BatchJobOut, Lexicon, ProviderConfig, StyleOut } from "@/lib/types";
 
@@ -30,6 +31,54 @@ const POLL_MS = 900;
 
 function pct(n: number): string {
   return `${Math.round(n * 100)}%`;
+}
+
+/**
+ * 复制到剪贴板。
+ *
+ * 优先 `navigator.clipboard`，但它在**非安全上下文**（明文 http 且非 localhost）
+ * 下是 undefined——自建部署常是 `http://192.168.x.x:3000`，直接用会静默失败。
+ * 所以补一条 `execCommand("copy")` 的兜底路径；两条都失败时返回 false，
+ * 由调用方提示「改用导出文件」。
+ */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // 权限被拒也走兜底
+  }
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.top = "-1000px";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(area);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+/** 触发一次浏览器下载（Blob + 临时 `<a>`，用完延后回收 URL）。 */
+function downloadText(filename: string, text: string): void {
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  // 立刻 revoke 会让部分浏览器取消下载，延后一拍
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 const STATUS_LABEL: Record<BatchItemOut["status"], string> = {
@@ -59,6 +108,8 @@ export function BatchPage() {
   const [job, setJob] = useState<BatchJobOut | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 导出/复制的轻提示（成功/失败都用它，不占 error 位——那不是错误） */
+  const [notice, setNotice] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
 
   const pollAbort = useRef<AbortController | null>(null);
@@ -231,6 +282,15 @@ export function BatchPage() {
         </div>
       )}
 
+      {notice && (
+        <div
+          role="status"
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300"
+        >
+          {notice}
+        </div>
+      )}
+
       {job ? (
         <JobPanel
           job={job}
@@ -238,6 +298,7 @@ export function BatchPage() {
           expanded={expanded}
           onToggle={toggleExpand}
           onReset={reset}
+          onNotice={setNotice}
           styleLabel={styleLabel}
         />
       ) : (
@@ -420,11 +481,13 @@ interface JobPanelProps {
   expanded: Set<number>;
   onToggle: (index: number) => void;
   onReset: () => void;
+  /** 导出/复制的轻提示（成功或失败的说明），不占用 error 位 */
+  onNotice: (message: string | null) => void;
   /** style id → 展示名（自定义风格 id 是 32 位 hex） */
   styleLabel: (id: string) => string;
 }
 
-function JobPanel({ job, running, expanded, onToggle, onReset, styleLabel }: JobPanelProps) {
+function JobPanel({ job, running, expanded, onToggle, onReset, onNotice, styleLabel }: JobPanelProps) {
   const statusText: Record<BatchJobOut["status"], string> = {
     queued: "排队中",
     running: "处理中",
@@ -437,6 +500,40 @@ function JobPanel({ job, running, expanded, onToggle, onReset, styleLabel }: Job
       : job.status === "failed"
         ? "text-rose-600 dark:text-rose-400"
         : "text-sky-600 dark:text-sky-400";
+
+  /** 能导出的条目数（服务重启后正文没了，这里会少） */
+  const ready = exportableItems(job).length;
+
+  const handleCopyAll = useCallback(async () => {
+    const ok = await copyText(buildBundle(job));
+    onNotice(
+      ok
+        ? `已复制 ${ready} 段结果到剪贴板。`
+        : "复制被浏览器拦下了（非 HTTPS 页面常见），改用「导出 .txt」。",
+    );
+  }, [job, onNotice, ready]);
+
+  const handleDownload = useCallback(() => {
+    downloadText(bundleFileName(job), buildBundle(job));
+    onNotice(`已导出 ${ready} 段到 ${bundleFileName(job)}。`);
+  }, [job, onNotice, ready]);
+
+  const handleCopyOne = useCallback(
+    async (it: BatchItemOut) => {
+      const ok = await copyText(it.text ?? "");
+      onNotice(ok ? `已复制第 ${it.index + 1} 段。` : "复制被浏览器拦下了，改用「导出 .txt」。");
+    },
+    [onNotice],
+  );
+
+  const handleDownloadOne = useCallback(
+    (it: BatchItemOut) => {
+      const name = safeFileName(`${it.index + 1}-${it.title || "段落"}`) + ".txt";
+      downloadText(name, (it.text ?? "").trim() + "\n");
+      onNotice(`已导出第 ${it.index + 1} 段到 ${name}。`);
+    },
+    [onNotice],
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -464,6 +561,22 @@ function JobPanel({ job, running, expanded, onToggle, onReset, styleLabel }: Job
           {pct(job.progress)} · 风格 {styleLabel(job.style)} · 模型 {job.model || "默认"}
           {running && " · 每 0.9 秒自动刷新，可离开本页，回来后进度还在"}
         </p>
+
+        {/* 导出：整批在结果都出来后才有意义，但不必等全部成功——
+            失败条目本来就没正文，「导出 N 段」说的是有正文的那几段。 */}
+        {ready > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800">
+            <button type="button" onClick={() => void handleCopyAll()} className={BTN_GHOST}>
+              复制全部（{ready} 段）
+            </button>
+            <button type="button" onClick={handleDownload} className={BTN_GHOST}>
+              导出 .txt
+            </button>
+            <span className="text-xs text-zinc-400">
+              导出内容含标题、AI 味变化与正文；正文只在服务进程内存里，重启后就没有了
+            </span>
+          </div>
+        )}
 
         {job.error && (
           <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:bg-rose-950 dark:text-rose-300">
@@ -546,6 +659,22 @@ function JobPanel({ job, running, expanded, onToggle, onReset, styleLabel }: Job
                           className="mt-1 text-[11px] text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
                         >
                           {open ? "收起" : "展开全文"}
+                        </button>
+                        <span className="mx-1 text-zinc-300 dark:text-zinc-700">·</span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyOne(it)}
+                          className="mt-1 text-[11px] text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                        >
+                          复制
+                        </button>
+                        <span className="mx-1 text-zinc-300 dark:text-zinc-700">·</span>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadOne(it)}
+                          className="mt-1 text-[11px] text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                        >
+                          下载
                         </button>
                       </>
                     ) : it.status === "ok" ? (
