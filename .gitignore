@@ -86,3 +86,8 @@ apps/web/test-results/
 apps/web/playwright-report/
 apps/web/.playwright/
 apps/api/_e2e.db
+
+# 本地调试服务的 stdout/stderr 重定向（Start-Process -RedirectStandardError）
+# 这些文件由运行中的进程持续写，删了会重生，所以按模式忽略而不是逐个加
+_*.err
+_*.out
