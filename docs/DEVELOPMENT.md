@@ -1,8 +1,9 @@
 # de-ai-ify 开发文档
 
-> **文档版本** v0.8 · **最后更新** 2026-12-06（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
+> **文档版本** v0.9 · **最后更新** 2026-12-06（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
 > **一句话**：一个可完全自托管的开源工具，用于检测并去除 AI 生成文本的"AI 味"，让 AI 辅助写作更自然、更具体、更像人写的。
 > **修订**
+> - **v0.9（2026-12-06）**：补上 `/styles` 的 e2e——它此前和 `/batch` 一样，只有 `smoke.spec.ts` 里「页面可达」一条，而自定义风格这条路横跨三处（`/styles` 表单 → `fetchStyles()` 的 id→名字映射 → 工作台 chip 与版本 Tabs 的 `labels`），任何一环断掉页面都不报错，只是显示成 32 位 hex 或干脆不出现。新增 `apps/web/e2e/styles.spec.ts`（2 例）：建 → 工作台 chip 显示人类可读的名字并可勾选 → 改名后 chip 跟着变 → **清空描述真的被清空**（钉住 §15 M5 记录的那个 `PATCH` 静默 bug）→ 删除后消失；以及内置风格只读、新建态没有删除按钮。e2e 总量 29 → **31**。
 > - **v0.8（2026-12-06）**：兑现 §5.4 那句「权重存放在 `engine/weights.json`，**可被高级用户覆盖**」——此前 `engine/analyze.py` 把路径写死成 `Path(__file__).parent / "weights.json"`，装好之后想调权重只能去改 site-packages，升级即丢。现由 `DEAIIFY_WEIGHTS_FILE`（或 `deaiify.toml` 的 `weights_file`）指定，默认仍读内置文件；四条护栏：未知维度名直接报错（写错 `cliches` 只会让该维度悄悄变 0 权重，分数看着正常却漏一个维度）、权重必须是非负数字、Σw 必须为正、按 `(路径, mtime)` 缓存所以改完文件不必重启进程。`deaiify doctor` 现在会打印实际读的是哪个文件（`weights=内置 …` / `weights=覆盖 …`）并在文件坏掉时以退出码 2 失败——「改完权重到底有没有生效」从此可验证。测试基线随之变为后端 **197**（新增 `tests/test_weights.py` 15 例）。
 > - **v0.7（2026-12-06）**：补齐三处「文档写了、代码没有」的契约——`DELETE /history/{id}` 单条删除（§4.3 自 v0.1 就承诺，实现里只有一键清除，现补端点 + `/history` 每行删除按钮）；`apps/web/proxy.ts` 服务端注入 `Authorization`（否则一开 `DEAIIFY_API_KEY` 网页全线 401，见 §7.5、§12.2）；`/health` 暴露 `store_mode` 让工作台在 `optin` 下显示单次保存勾选（§7.1、§10.1）。清理 provider 层零引用死代码（`_iter_to_text` / `ProviderCapabilities`）并修 `api/ratelimit.py` 的过时 docstring。按代码重写 §6.4 模型适配层接口、§6.5 客户端断连机制、§5.2 `jieba` 说明。**反向修正三处「文档比代码更能干」的前端描述**：§10.2 的「findings 虚拟化」实际是后端 `_MAX_FINDINGS = 200` 封顶 + 全量渲染；§10.3 的高亮方向写反了（真实是「光标 → 卡片」，overlay 是 `pointer-events-none`，`<mark>` 点不到）；§10.4 的「Diff 建议气泡」从未实现也不打算实现（`Finding` 下标指向原文，改写稿已被 LLM 重排，无稳定对齐）。补上 §14 承诺的 `.github/dependabot.yml`（npm + pip + actions，每月）与 §13.1 承诺的 `scripts/bench-analyze.mjs`（`pnpm bench:api`，本机实测中位数 14.7ms）。测试基线校准为后端 196、前端 62、e2e 29。另补 `/batch` 的结果导出（§10.1）与本地模型耗时提示（§3.2）——批量页此前只能逐段手抄。
 > - **v0.6（2026-12-01）**：补齐 §11 承诺但未实现的 CLI 契约——`deaiify.toml` 配置层（优先级 env > .env > TOML > 默认值，敏感项不读配置文件）、`lex add` / `lex import`、`serve --api-docs`（文档页默认关闭）；修 `_term_row` 丢弃 `layer` 字段的 bug（自定义词条曾全部退化为 `cliches` 层）。同步 §9 仓库结构、§15 测试计数与 §11 命令表。同时兑现两处「文档有、代码无」的承诺：`purge_expired` 接进启动钩子并按 `DEAIIFY_HISTORY_PURGE_INTERVAL_S` 周期执行；`DELETE /history` 在 SQLite 下补 `VACUUM`（§8.2）。`/health` 增加 `batch` 段暴露进程内结果缓存占用；`/lexicon` 页补词库改名/描述/语言编辑（原先后端有 `PATCH` 而前端无入口）。另修 `PATCH /styles` 与 `PATCH /lexicons` 无法清空可选文本字段的静默 bug（显式 `null` 曾被当成"没传"）。最后补上第三处「文档有、代码无」：`/health` 暴露 `store_mode`，工作台在 `optin` 下给出「保存这次原文」勾选——此前 Web 端从未传 `store`，`optin` 模式在 UI 上等于没开（§4.3、§10.1）。
@@ -1335,9 +1336,9 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 - [x] 未配置模型时评分可用、改写有引导；
 - [x] 中文 IME 输入、粘贴万字不卡顿（输入延迟 < 50ms）。
 
-> **实现注记（2026-12-06 校准）**：`apps/web/e2e/` 六个 spec 共 **29 例**
-> （`npx playwright test --list` 实测：smoke 11 / editor 6 / rewrite 4 / privacy 3 / lexicon 2 / batch 3），
-> 接进 CI 的 `web` job。
+> **实现注记（2026-12-06 校准）**：`apps/web/e2e/` 七个 spec 共 **31 例**
+> （`npx playwright test --list` 实测：smoke 11 / editor 6 / rewrite 4 / privacy 3 /
+> lexicon 2 / batch 3 / styles 2），接进 CI 的 `web` job。
 >
 > - `smoke.spec.ts`（11 例）：**首屏与评分** 6 例——首屏元素齐全 / 粘贴后出总分与八维与
 >   命中列表 / 示例文本一键填入 / 命中卡片与原文高亮联动 / 清空复位 / 全选删除能清空全文；
@@ -1364,6 +1365,14 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 >   单条复制走的是绿色 `role="status"` 轻提示而不是红色错误条。
 >   在此之前 `/batch` 在 e2e 里只有 `smoke.spec.ts` 的「页面可达」一条，
 >   提交→轮询→取结果这段用户真正走的路从未被点过。
+> - `styles.spec.ts`（2 例）：自定义风格全链路（2026-12-06 补）。`/styles` 建一个风格 →
+>   回工作台，chip 上必须是**人能读的名字**而不是 32 位 hex（`fetchStyles()` 的 id→name
+>   映射断了就是这个症状，页面不会报错）→ 勾上后 `aria-pressed=true`；再回 `/styles` 改名
+>   并把描述清空 → 列表里出现「（无描述）」→ 工作台 chip 跟着改名；最后删除，列表与工作台
+>   都不再有它。第 2 例钉住「内置风格只读」：内置区是纯 `li` 展示，`button` 计数为 0，
+>   新建态下也没有删除按钮。
+>   第 1 例顺带钉住 §15 M5 记的那个静默 bug：`PATCH /styles` 曾按 `if v is not None` 过滤，
+>   显式传 `null` 想清空描述会被当成「没传」，前端把描述删空后保存成功却什么都没变。
 >
 > **假上游**：`.github/scripts/fake_upstream.py`（标准库 http.server，零依赖）提供
 > `/v1/models` 与 `/v1/chat/completions`（含 SSE），用 `[[FAIL]]`/`[[SLOW]]` 标记可注入
@@ -1374,7 +1383,7 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 > - **零浏览器下载**：用 `channel: "chrome"` 复用系统/runner 预装的 Chrome，
 >   `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`，额外依赖只有 18MB JS 包。
 > - CI 里 e2e 单独起 API（`lite` 模式：SQLite + 进程内队列，无需 PG/Redis），
->   `DEAIIFY_RATE_LIMIT_PER_MIN=600`——默认 60 次/分钟会被 29 个用例打爆成 429，
+>   `DEAIIFY_RATE_LIMIT_PER_MIN=600`——默认 60 次/分钟会被 31 个用例打爆成 429，
 >   表现为「评分面板不出现」的假失败（实测 200×51 / 429×24）。
 >
 > **本段修掉的两个真实缺陷**（写 e2e 才暴露）：
@@ -1444,7 +1453,7 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 > `test_weights.py` 15 例：覆盖文件生效 / 归一化 / 改文件不必重启 / 带 BOM 也能读 /
 > 缺文件·坏 JSON·未知维度·负数·非数字·Σw≤0·非对象七类拒绝 / `doctor` 两条），前端 62 个 Vitest 单测（新增
 > `lib/batch-export.test.ts` 17 例：导出条目过滤、包裹拼装、文件名净化；`lib/model-hint.test.ts` 7 例：
-> 本地模型判定与耗时提示文案），e2e 29 例。
+> 本地模型判定与耗时提示文案），e2e 31 例。
 >
 > 同轮修掉第二个静默 bug：`PATCH /styles/{id}` 与 `PATCH /lexicons/{id}` 都把请求体按
 > `if v is not None` 过滤，于是**显式传 `null` 想清空描述会被当成"没传"**——前端把描述删空后

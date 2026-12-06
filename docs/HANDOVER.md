@@ -15,7 +15,7 @@
 | 工作树 | 干净（`git status --porcelain -uall` 为空） |
 | 应用版本 | `0.2.0`（`package.json` / `apps/api/pyproject.toml` 一致） |
 | 引擎版本 | `engine_version = 1.0.0`（`apps/api/src/deaiify/engine/version.py`，独立于应用版本） |
-| 规模 | 跟踪文件 195 个；Python 包 6693 行 + 测试 3276 行 / Web 端 TS+TSX+CSS 6808 行 |
+| 规模 | 跟踪文件 196 个；Python 包 5307 行 + 测试 2486 行 / Web 端 TS+TSX+CSS 5851 行 |
 
 ### 门禁基线（2026-12-06 实测，全绿）
 
@@ -27,7 +27,7 @@
 | 前端单测 | `pnpm --filter web test` | **62 passed（8 files）** |
 | 前端类型 | `pnpm --filter web exec tsc --noEmit` | 退出 0 |
 | 前端 lint | `pnpm --filter web lint` | 退出 0 |
-| e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **29 passed（29）**（52s，需先按 §3.2 起三件套） |
+| e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **31 passed（31）**（59s，需先按 §3.2 起三件套） |
 | 编码 | `$env:PYTHONIOENCODING="utf-8"; python .github/scripts/check_encoding.py` | 全部合法 UTF-8 |
 
 > 后端测试为什么不用 `uv run ... pytest`：本机应用控制策略会拦 `pytest.exe`（`os error 4551`），详见 §3.1。
@@ -46,7 +46,7 @@ test_health               6   test_api_rewrite_respx    4   test_cli_serve      
 test_config               3
 ```
 
-e2e：`apps/web/e2e/` 下 —— `smoke.spec.ts` 11（含 5 个页面可达，**由 `for` 循环生成**）/ `editor` 6 / `rewrite` 4 / `privacy` 3 / `lexicon` 2 / `batch` 3。
+e2e：`apps/web/e2e/` 下 —— `smoke.spec.ts` 11（含 5 个页面可达，**由 `for` 循环生成**）/ `editor` 6 / `rewrite` 4 / `privacy` 3 / `lexicon` 2 / `batch` 3 / `styles` 2。
 
 > `npx playwright test --list` 才是权威计数。用 `grep '^\s*test('` 会漏掉循环生成的 5 条，只数到 21。
 
@@ -221,6 +221,39 @@ docs §5.4 写着「权重存放在 `engine/weights.json`，**可被高级用户
 修法：`pyproject.toml` 删掉这一行 → `uv lock` → `uv sync`（自动 Uninstalled jieba 0.42.1），
 `segment.py` 的注释与 docs §2 / §3.1 / §5.2 / HANDOVER 同步改。后端 **197 passed**
 一字不差，证明它确实没被任何路径碰到。
+
+### 2.13 `/styles` 页在 e2e 里也只有「页面可达」（已修）
+
+和 §2.10 的 `/batch` 同一个病：`/styles` 是 M5 交付的完整 CRUD 页，但 e2e 里只有
+`smoke.spec.ts` 那个 `for` 循环生成的一条「/styles 渲染正常」。而自定义风格这条路
+**横跨三处**：
+
+1. `apps/web/components/styles-page.tsx` 表单 → `createStyle()` 写库；
+2. `apps/web/lib/api.ts` 的 `fetchStyles()` → 工作台 `styles` state；
+3. `apps/web/components/workspace.tsx:400` 的
+   `styleLabels = Object.fromEntries(styles.map(s => [s.id, s.name]))`
+   → 传给 `VersionTabs` 的 `labels`。
+
+**任何一环断掉，页面都不报错**：chip 上会显示 32 位 hex，版本 Tab 也是 hex，
+或者干脆不出现。这正是 e2e 该钉住的失效模式——单测覆盖不到（跨组件），
+人肉测又不会每次三处都点一遍。
+
+**修法**：新增 `apps/web/e2e/styles.spec.ts`（2 例，100 行）——
+
+- 第 1 例走完整链路：`/styles` 填名/描述/prompt → 建 → 回工作台断言 chip 上是
+  **人能读的名字**（不是 hex）且 `aria-pressed=false` → 点击后变 `true` →
+  回 `/styles` 改名 + **把描述清空** → 断言列表出现「（无描述）」→ 工作台 chip
+  跟着改名、旧名字 `toHaveCount(0)` → 删除（`page.once("dialog", d => d.accept())`
+  接 `confirm()`）→ 列表项消失。
+- 第 2 例钉住「内置风格只读」：内置区是纯 `<li>` 展示，`button` 计数为 0；
+  新建态下没有删除按钮。
+
+顺带钉住 §15 M5 记录的那个静默 bug：`PATCH /styles` 曾按 `if v is not None` 过滤，
+显式传 `null` 想清空描述会被当成「没传」——前端把描述删空后保存**成功**却什么都没变。
+「（无描述）」这条断言就是它的回归保护。
+
+**踩点**：`page.once("dialog", …)` 必须在点删除之前注册，`confirm()` 是同步阻塞的；
+`dialog.dismiss()` 不会触发删除，测试里别写错。
 
 ---
 

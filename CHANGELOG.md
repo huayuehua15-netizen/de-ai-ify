@@ -107,7 +107,7 @@
 - 重做中英文 README：卖点、真实截图、架构图、测试数据、设计取舍与已知限制
 - 新增改写 Diff 截图、静态架构图与社交预览图（`docs/assets/`）
 - 批量页全链路 e2e（`apps/web/e2e/batch.spec.ts`，3 例）：提交 → 轮询跑完 → 逐条分数与正文 → 导出 `.txt` → 刷新带 `?job=` 的 URL 进度还在 → 单条复制走轻提示。此前 `/batch` 在 e2e 里只有「页面可达」一条，用户真正走的那段路从没被点过
-- 测试计数校准（以实测为准）：后端 197 passed / 1 skipped，前端 62 个 Vitest，e2e 29 例
+- 测试计数校准（以实测为准）：后端 197 passed / 1 skipped，前端 62 个 Vitest，e2e 31 例
   （`npx playwright test --list` 为准；`smoke.spec.ts` 里 5 个页面可达用例由 `for` 循环生成）
 
 ## [0.2.0] - 2026-11-23
@@ -117,7 +117,7 @@
 - 供应商预设新增「商汤日日新 Token Plan」（`https://token.sensenova.cn/v1`，OpenAI 兼容；该网关同时路由 deepseek/kimi/glm 等模型），预设总数 10 个
 - 批量任务 `POST /batch` + `GET /batch/{job_id}`（进度持久化、部分失败、刷新恢复、服务重启对账）
 - Web 端 `/batch` 批量页（粘贴多段或选多文件、900ms 轮询、job_id 写进 URL、逐条结果表）
-- Playwright e2e 冒烟用例（`apps/web/e2e/`，随版本增长，**当前 29 例**：smoke 11 / editor 6 / rewrite 4 / privacy 3 / lexicon 2 / batch 3），接进 CI 的 `web` job
+- Playwright e2e 冒烟用例（`apps/web/e2e/`，随版本增长，**当前 31 例**：smoke 11 / editor 6 / rewrite 4 / privacy 3 / lexicon 2 / batch 3 / styles 2），接进 CI 的 `web` job
 - e2e 改写链路：`.github/scripts/fake_upstream.py` 假上游（标准库实现，OpenAI 兼容 + SSE），
   覆盖「改写 → 采纳 → Diff → 撤销 → 分数下降」全链路，CI 无需任何模型凭据
 - e2e 隐私落库检查：跑真实 `/rewrite` 后断言 `/history` 里 `stored_text` 恒 null、

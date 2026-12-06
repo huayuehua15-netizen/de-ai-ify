@@ -118,7 +118,7 @@ jobs:
     needs: encoding
     env:
       # e2e 起后端用的 lite 配置：SQLite + 进程内队列，不需要 PG/Redis 服务容器。
-      # 限流必须放宽——默认 60 次/分钟，而 29 个用例每个都打 analyze，
+      # 限流必须放宽——默认 60 次/分钟，而 31 个用例每个都打 analyze，
       # 本地实测会撞成 429 导致"评分面板不出现"的假失败（真跑过 200×51/429×24）。
       DEAIIFY_REDIS_URL: ""
       DEAIIFY_DATABASE_URL: sqlite+aiosqlite:///./_e2e.db
