@@ -1,8 +1,9 @@
 # de-ai-ify 开发文档
 
-> **文档版本** v0.9 · **最后更新** 2026-12-06（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
+> **文档版本** v0.10 · **最后更新** 2026-12-06（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
 > **一句话**：一个可完全自托管的开源工具，用于检测并去除 AI 生成文本的"AI 味"，让 AI 辅助写作更自然、更具体、更像人写的。
 > **修订**
+> - **v0.10（2026-12-06）**：继续按代码校准文档。§5.1 的输入输出契约写的是 `custom_lexicon: Lexicon | None`，实际参数是 `extra_terms` / `disabled`（引擎保持零 I/O，只认 `Term` 列表与停用集合），返回值也漏了 `band_label` 与三个 `text_register*` 字段；顺手修掉一处失效引用（`§5.8` 不存在，文体感知在 §5.4.1）。§9 仓库结构按 `git ls-files` 重列——`components/highlight-layer` 根本不存在（高亮层是 `editor.tsx` 内部 overlay），`lib/` 实际 8 个文件而非 4 个。§12.2 的 Compose 结构图里画着 `ollama` 服务与 `local-llm` profile，**实际只有 `full` 一个 profile**（`db`/`redis` 属默认组），附录 A 术语表与 §15 M5 交付的「双 profile」同样改正，并补上容器内连宿主 Ollama 的正确做法（`host.docker.internal`）。
 > - **v0.9（2026-12-06）**：补上 `/styles` 的 e2e——它此前和 `/batch` 一样，只有 `smoke.spec.ts` 里「页面可达」一条，而自定义风格这条路横跨三处（`/styles` 表单 → `fetchStyles()` 的 id→名字映射 → 工作台 chip 与版本 Tabs 的 `labels`），任何一环断掉页面都不报错，只是显示成 32 位 hex 或干脆不出现。新增 `apps/web/e2e/styles.spec.ts`（2 例）：建 → 工作台 chip 显示人类可读的名字并可勾选 → 改名后 chip 跟着变 → **清空描述真的被清空**（钉住 §15 M5 记录的那个 `PATCH` 静默 bug）→ 删除后消失；以及内置风格只读、新建态没有删除按钮。e2e 总量 29 → **31**。
 > - **v0.8（2026-12-06）**：兑现 §5.4 那句「权重存放在 `engine/weights.json`，**可被高级用户覆盖**」——此前 `engine/analyze.py` 把路径写死成 `Path(__file__).parent / "weights.json"`，装好之后想调权重只能去改 site-packages，升级即丢。现由 `DEAIIFY_WEIGHTS_FILE`（或 `deaiify.toml` 的 `weights_file`）指定，默认仍读内置文件；四条护栏：未知维度名直接报错（写错 `cliches` 只会让该维度悄悄变 0 权重，分数看着正常却漏一个维度）、权重必须是非负数字、Σw 必须为正、按 `(路径, mtime)` 缓存所以改完文件不必重启进程。`deaiify doctor` 现在会打印实际读的是哪个文件（`weights=内置 …` / `weights=覆盖 …`）并在文件坏掉时以退出码 2 失败——「改完权重到底有没有生效」从此可验证。测试基线随之变为后端 **197**（新增 `tests/test_weights.py` 15 例）。
 > - **v0.7（2026-12-06）**：补齐三处「文档写了、代码没有」的契约——`DELETE /history/{id}` 单条删除（§4.3 自 v0.1 就承诺，实现里只有一键清除，现补端点 + `/history` 每行删除按钮）；`apps/web/proxy.ts` 服务端注入 `Authorization`（否则一开 `DEAIIFY_API_KEY` 网页全线 401，见 §7.5、§12.2）；`/health` 暴露 `store_mode` 让工作台在 `optin` 下显示单次保存勾选（§7.1、§10.1）。清理 provider 层零引用死代码（`_iter_to_text` / `ProviderCapabilities`）并修 `api/ratelimit.py` 的过时 docstring。按代码重写 §6.4 模型适配层接口、§6.5 客户端断连机制、§5.2 `jieba` 说明。**反向修正三处「文档比代码更能干」的前端描述**：§10.2 的「findings 虚拟化」实际是后端 `_MAX_FINDINGS = 200` 封顶 + 全量渲染；§10.3 的高亮方向写反了（真实是「光标 → 卡片」，overlay 是 `pointer-events-none`，`<mark>` 点不到）；§10.4 的「Diff 建议气泡」从未实现也不打算实现（`Finding` 下标指向原文，改写稿已被 LLM 重排，无稳定对齐）。补上 §14 承诺的 `.github/dependabot.yml`（npm + pip + actions，每月）与 §13.1 承诺的 `scripts/bench-analyze.mjs`（`pnpm bench:api`，本机实测中位数 14.7ms）。测试基线校准为后端 196、前端 62、e2e 29。另补 `/batch` 的结果导出（§10.1）与本地模型耗时提示（§3.2）——批量页此前只能逐段手抄。
@@ -1042,19 +1043,30 @@ pnpm --filter web dev        # http://localhost:3000，/api 经 rewrites 代理�
 ```yaml
 # docker-compose.yml（结构；关键端口映射见 §2.3 D）
 services:
-  db:     image postgres:15-alpine       # 本机已有镜像，pin 避免拉取
+  db:     image postgres:15-alpine       # 本机已有镜像，pin 避免拉取；默认组
           # ports: "127.0.0.1:5433:5432" # 避让其他项目
-  redis:  image redis:7-alpine           # 本机已有镜像
+  redis:  image redis:7-alpine           # 本机已有镜像；默认组
           # ports: "127.0.0.1:6380:6379" # 6379 已被 mianba-redis 占用
-  api:    build docker/Dockerfile.api    # python:3.13-slim + uv sync --frozen
-  web:    build docker/Dockerfile.web    # node:22-alpine 多阶段 → standalone 输出
-  ollama: image ollama/ollama            # profile: local-llm（可选）
-volumes: [pgdata, deaiify-data, ollama-models]
+  api:    build docker/Dockerfile.api    # python:3.13-slim + uv sync --frozen；profile: full
+  web:    build docker/Dockerfile.web    # node:22-alpine 多阶段 → standalone 输出；profile: full
+volumes: [pgdata, redisdata, deaiify-data]
 ```
+
+> **实现注记（2026-12-06）**：上面这份结构此前还画了 `ollama: image ollama/ollama
+> # profile: local-llm` 与 `ollama-models` 卷，**这两个东西在实际的
+> `docker-compose.yml` 里从来没有过**——`grep -n profiles docker-compose.yml` 只有
+> 两行，都是 `profiles: ["full"]`（`api` 与 `web`），`db`/`redis` 不带 profile
+> 因而属于默认组。也就是说现在只有**一个** profile。省略 ollama 是有意的取舍：
+> 本地模型的权重动辄数 GB，替用户拉一遍不现实；需要的话在自己机器上跑 Ollama，
+> 让 API 指向它即可——**但在容器里 `127.0.0.1:11434` 指向的是容器自己**，必须
+> 用 `host.docker.internal`（Docker Desktop 自带解析）或给 api 服务加
+> `extra_hosts: ["host.docker.internal:host-gateway"]`（Linux），并把
+> `DEAIIFY_OLLAMA_BASE_URL` 设成 `http://host.docker.internal:11434`。
 
 - **开发子集**：`docker compose -p deaiify up -d db redis`（API/Web 留在宿主机热重载，见 §12.1）；
 - **生产全栈**：`docker compose --profile full up -d`（api + web + db + redis 一条命令，`DATABASE_URL`/`REDIS_URL` 自动注入）。
-  db/redis 常驻，api/web 挂在 `profiles: ["full"]` 下 —— 只想拿 PG/Redis 跑本地开发时不必起整套；
+  db/redis 无常驻 profile（默认组），api/web 挂在 `profiles: ["full"]` 下 —— 只想拿 PG/Redis 跑本地开发时不必起整套；
+  全库只有这一个 profile，上文注记里说的 `local-llm` 并不存在；
 - **无 Docker 用户**：不适用本节，见 §12.1 零配置路径（SQLite lite 模式）；
 - web 用 Next standalone 输出减镜像体积（实测 api 481MB / web 295MB）；api 镜像内置 corpus 与词库只读副本；
 - **web 也要拿到 `DEAIIFY_API_KEY`**：compose 里 `web.environment` 与 `api.environment` 用同一个 `${DEAIIFY_API_KEY:-}`。少了这一条，浏览器侧全 401 而 CLI/直连正常（§7.5）。注意它是**运行期**读取的，与下面说的构建期 `API_PROXY_TARGET` 不同，改了重启容器即可，无需重建镜像；
@@ -1440,7 +1452,7 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 
 ### M5 CLI + Docker + 文档发布（3–4 天）
 
-**交付**：§11 全部 CLI 命令、docker-compose（双 profile）、README（中英）、CONTRIBUTING、SECURITY、LICENSE、CHANGELOG、CI 完整版、GHCR 镜像。
+**交付**：§11 全部 CLI 命令、docker-compose（单一 `full` profile）、README（中英）、CONTRIBUTING、SECURITY、LICENSE、CHANGELOG、CI 完整版、GHCR 镜像。
 **验收**：
 - [x] 干净机器 `docker compose -p deaiify up -d`（api+web+db+redis 全栈）≤5 分钟可评分；
 - [x] `deaiify analyze/rewrite/lex/doctor` 四命令通过（另含 batch/models/serve/version）；
@@ -1539,7 +1551,7 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 | 质量闸门 gate | 改写后重评分，不达标则重试/标记的校验流程 |
 | 隐私模式 | `store=never`：原文不落库、不进日志的默认状态 |
 | provider | 模型接入实现：openai / anthropic / ollama / 兼容端点 |
-| profile | docker compose 功能开关组：`prod`（PG+Redis）、`local-llm` |
+| profile | docker compose 功能开关组；当前实际只有 `full`（api+web），db/redis 属默认组 |
 
 ## 附录 B：内置词库样例（各层 5 条，实际 ≥800 条）
 
