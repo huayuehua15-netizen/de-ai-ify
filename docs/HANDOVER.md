@@ -208,6 +208,20 @@ docs §5.4 写着「权重存放在 `engine/weights.json`，**可被高级用户
 另有一条专测「带 BOM 的文件也能读」——Windows 记事本和 `Set-Content -Encoding UTF8`
 都会写 BOM，用 `utf-8` 硬读会把合法配置误报成坏 JSON。
 
+### 2.12 `jieba` 是一个 19 MB 的死依赖（已清）
+
+`apps/api/pyproject.toml` 从 v0.1 就声明 `jieba>=0.42,<1.0`，但
+`git grep -n "import jieba\|from jieba\|jieba\."` **零命中**——`engine/segment.py`
+的 `count_words()` 从第一天就写着「不走分词以保证 100ms 性能预算」。代价：
+
+- 每次 `uv sync` 要拉一份 **19 MB sdist**（PyPI 上的 tar.gz 就那么大），装出 9 MB；
+- 受限环境里构建它的 sdist 会因临时目录权限失败，docs §3.1 因此一直挂着
+  `uv sync --no-install-package jieba` 这条绕法——**为一个没人用的包维护一条绕法**。
+
+修法：`pyproject.toml` 删掉这一行 → `uv lock` → `uv sync`（自动 Uninstalled jieba 0.42.1），
+`segment.py` 的注释与 docs §2 / §3.1 / §5.2 / HANDOVER 同步改。后端 **197 passed**
+一字不差，证明它确实没被任何路径碰到。
+
 ---
 
 ## 3. 环境坑（Windows / 本机特有，重新踩一遍要半小时）
@@ -335,6 +349,11 @@ node node_modules/@playwright/test/cli.js test
 ## 6. 本轮提交清单（未 push）
 
 ```
+86cf21e  chore(deps): 移除零 import 的 jieba 依赖
+6c342e0  docs: 记录权重覆盖与测试基线（197）
+88285a9  feat(engine): 维度权重支持文件覆盖（DEAIIFY_WEIGHTS_FILE）
+f6d45f5  docs: e2e 计数校准到 29（新增 batch.spec.ts）
+362d805  test(e2e): 补批量页全链路用例（3 例）
 dc78e39  docs: 记录本地模型耗时提示与测试基线（62）
 7fba4c4  feat(web): 选到本地模型时如实提示耗时预期
 1ae072d  docs: 记录批量导出与前端测试基线（55）
@@ -359,7 +378,7 @@ feb1ee6  docs: 按 2026-12-02 的实际代码校准文档
 f921c44  feat(styles): 支持自定义改写风格（CRUD + 管理页 + CLI/批量）   ← 上一轮起点
 ```
 
-共 21 个提交（`git rev-list --count origin/main..HEAD` = 22，含上面的起点
+共 26 个提交（`git rev-list --count origin/main..HEAD` = 27，含上面的起点
 `f921c44`）。其中 `7ebff2c` 是主体：39 个文件，+1789/−112；`feb1ee6` 是文档校准，+279/−54。
 
 **提交信息怎么写**：本机 PowerShell 的 heredoc（`@"..."@`）在这里会报
