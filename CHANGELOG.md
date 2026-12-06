@@ -46,6 +46,9 @@
   拼装逻辑抽成纯函数 `apps/web/lib/batch-export.ts`（17 条单测）。复制优先
   `navigator.clipboard`，非安全上下文（自建部署常见 `http://192.168.x.x:3000`）回退
   `execCommand("copy")`；服务重启后没有正文的条目会如实少几段并在头部写明，不补空段落
+- **本地模型耗时提示**（docs §3.2 与 §16 R4 承诺、UI 一直没做）：`apps/web/lib/model-hint.ts`
+  统一判定，工作台顶栏在选到 `ollama` 时显示「本地模型较慢」徽章，批量页给出
+  「每条要 30–120 秒，整批会更久」——此前用户只会以为卡死了
 
 ### 修复
 
@@ -88,7 +91,7 @@
 ### 文档
 - 重做中英文 README：卖点、真实截图、架构图、测试数据、设计取舍与已知限制
 - 新增改写 Diff 截图、静态架构图与社交预览图（`docs/assets/`）
-- 测试计数校准（以实测为准）：后端 182 passed / 1 skipped，前端 38 个 Vitest，e2e 26 例
+- 测试计数校准（以实测为准）：后端 182 passed / 1 skipped，前端 62 个 Vitest，e2e 26 例
   （`npx playwright test --list` 为准；`smoke.spec.ts` 里 5 个页面可达用例由 `for` 循环生成）
 
 ## [0.2.0] - 2026-11-23

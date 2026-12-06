@@ -3,7 +3,7 @@
 > **文档版本** v0.7 · **最后更新** 2026-12-06（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
 > **一句话**：一个可完全自托管的开源工具，用于检测并去除 AI 生成文本的"AI 味"，让 AI 辅助写作更自然、更具体、更像人写的。
 > **修订**
-> - **v0.7（2026-12-06）**：补齐三处「文档写了、代码没有」的契约——`DELETE /history/{id}` 单条删除（§4.3 自 v0.1 就承诺，实现里只有一键清除，现补端点 + `/history` 每行删除按钮）；`apps/web/proxy.ts` 服务端注入 `Authorization`（否则一开 `DEAIIFY_API_KEY` 网页全线 401，见 §7.5、§12.2）；`/health` 暴露 `store_mode` 让工作台在 `optin` 下显示单次保存勾选（§7.1、§10.1）。清理 provider 层零引用死代码（`_iter_to_text` / `ProviderCapabilities`）并修 `api/ratelimit.py` 的过时 docstring。按代码重写 §6.4 模型适配层接口、§6.5 客户端断连机制、§5.2 `jieba` 说明。**反向修正三处「文档比代码更能干」的前端描述**：§10.2 的「findings 虚拟化」实际是后端 `_MAX_FINDINGS = 200` 封顶 + 全量渲染；§10.3 的高亮方向写反了（真实是「光标 → 卡片」，overlay 是 `pointer-events-none`，`<mark>` 点不到）；§10.4 的「Diff 建议气泡」从未实现也不打算实现（`Finding` 下标指向原文，改写稿已被 LLM 重排，无稳定对齐）。补上 §14 承诺的 `.github/dependabot.yml`（npm + pip + actions，每月）与 §13.1 承诺的 `scripts/bench-analyze.mjs`（`pnpm bench:api`，本机实测中位数 14.7ms）。测试基线校准为后端 182（补完英文语料后）、前端 55、e2e 26。另补 `/batch` 的结果导出（§10.1）——批量页此前只能逐段手抄。
+> - **v0.7（2026-12-06）**：补齐三处「文档写了、代码没有」的契约——`DELETE /history/{id}` 单条删除（§4.3 自 v0.1 就承诺，实现里只有一键清除，现补端点 + `/history` 每行删除按钮）；`apps/web/proxy.ts` 服务端注入 `Authorization`（否则一开 `DEAIIFY_API_KEY` 网页全线 401，见 §7.5、§12.2）；`/health` 暴露 `store_mode` 让工作台在 `optin` 下显示单次保存勾选（§7.1、§10.1）。清理 provider 层零引用死代码（`_iter_to_text` / `ProviderCapabilities`）并修 `api/ratelimit.py` 的过时 docstring。按代码重写 §6.4 模型适配层接口、§6.5 客户端断连机制、§5.2 `jieba` 说明。**反向修正三处「文档比代码更能干」的前端描述**：§10.2 的「findings 虚拟化」实际是后端 `_MAX_FINDINGS = 200` 封顶 + 全量渲染；§10.3 的高亮方向写反了（真实是「光标 → 卡片」，overlay 是 `pointer-events-none`，`<mark>` 点不到）；§10.4 的「Diff 建议气泡」从未实现也不打算实现（`Finding` 下标指向原文，改写稿已被 LLM 重排，无稳定对齐）。补上 §14 承诺的 `.github/dependabot.yml`（npm + pip + actions，每月）与 §13.1 承诺的 `scripts/bench-analyze.mjs`（`pnpm bench:api`，本机实测中位数 14.7ms）。测试基线校准为后端 182（补完英文语料后）、前端 62、e2e 26。另补 `/batch` 的结果导出（§10.1）与本地模型耗时提示（§3.2）——批量页此前只能逐段手抄。
 > - **v0.6（2026-12-01）**：补齐 §11 承诺但未实现的 CLI 契约——`deaiify.toml` 配置层（优先级 env > .env > TOML > 默认值，敏感项不读配置文件）、`lex add` / `lex import`、`serve --api-docs`（文档页默认关闭）；修 `_term_row` 丢弃 `layer` 字段的 bug（自定义词条曾全部退化为 `cliches` 层）。同步 §9 仓库结构、§15 测试计数与 §11 命令表。同时兑现两处「文档有、代码无」的承诺：`purge_expired` 接进启动钩子并按 `DEAIIFY_HISTORY_PURGE_INTERVAL_S` 周期执行；`DELETE /history` 在 SQLite 下补 `VACUUM`（§8.2）。`/health` 增加 `batch` 段暴露进程内结果缓存占用；`/lexicon` 页补词库改名/描述/语言编辑（原先后端有 `PATCH` 而前端无入口）。另修 `PATCH /styles` 与 `PATCH /lexicons` 无法清空可选文本字段的静默 bug（显式 `null` 曾被当成"没传"）。最后补上第三处「文档有、代码无」：`/health` 暴露 `store_mode`，工作台在 `optin` 下给出「保存这次原文」勾选——此前 Web 端从未传 `store`，`optin` 模式在 UI 上等于没开（§4.3、§10.1）。
 > - **v0.5（2026-11-24）**：自定义改写风格落地——`rewrite_styles` 表 + `/styles` CRUD + Web `/styles` 页；内置 5 种保持只读（代码内定义）。改写/批量/CLI 均可按 id 使用自定义风格（§6.1、§7.1、§8.1、§10.1）。
 > - **v0.4（2026-11-23）**：按代码实现修正存储/限流/前端类型的描述——Redis 当前只参与健康检查，限流与批量队列都在进程内（§3.2、§3.3、§4.1、§7.5、§12.3、§16 R7）；`packages/api-types` 代码生成未落地，前端类型为手写（§7.1）。补 v0.2.0 发布状态。
@@ -139,6 +139,11 @@ GitHub 上已存在同名 `de-ai-ify` 仓库（不同 owner，如 `hanzoskill/de
 **B. 无 GPU、CPU 推理**
 
 本地 `qwen2.5:7b` 走 CPU：改写一个 2000 字文档预计 **30–120 秒**（18 逻辑核）。文档与 UI 中必须如实标注耗时预期，并默认推荐云模型、本地模型作为隐私兜底选项。
+
+> **实现注记（2026-12-06）**：此前只有这句话，UI 里没有任何提示（`grep -E '预计|耗时' apps/web` 零命中）。
+> 现由 `apps/web/lib/model-hint.ts` 统一判定：`kind === "ollama"` 时工作台顶栏显示「本地模型较慢」
+> 徽章（`title` 写全 `30–120 秒`），批量页在参数行给出「本地模型每条要 30–120 秒，整批会更久」。
+> 只按 `kind` 判定、不按 `base_url`：自建 OpenAI 兼容端点也可能慢，但那是用户自己的部署，提示反而误导。
 
 **C. 网络连通**
 
@@ -1080,7 +1085,7 @@ DEAIIFY_REWRITE_TIMEOUT_S=120
 | **corpus 回归** | pytest + `corpus/` | 合计 AI ≥50 条均分 ≥65、人写 ≥50 条均分 ≤35；**分语言另算** AI ≥60 / 人写 ≤40，且四个文件各 ≥20 条；权重或词库改动必须全绿 |
 | 服务层 | pytest-asyncio + respx | 改写流程、质量闸门重试、SSE 事件顺序、模型超时/429/5xx |
 | API 契约 | httpx TestClient | 全端点 schema、错误码、鉴权开关 |
-| 前端单测 | Vitest | sse 解析器、diff 渲染、overlay 对齐纯函数、批量分段与**导出拼装**、鉴权头注入 |
+| 前端单测 | Vitest | sse 解析器、diff 渲染、overlay 对齐纯函数、批量分段与**导出拼装**、鉴权头注入、本地模型耗时判定 |
 | E2E 冒烟 | Playwright | 首屏评分与八维、命中联动、overlay 六项排版对齐与滚动同步、万字输入延迟、改写全链路（假上游）、**隐私模式下落库无原文** |
 | 性能 | `scripts/bench-analyze.mjs`（`pnpm bench:api`） | 1 万字 analyze < 100ms（本机手工跑，**不进 CI**——runner 抖动会让它时红时绿；加 `--strict` 才在超预算时 exit 1） |
 
@@ -1409,8 +1414,9 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 > `test_api_lexicons.py` 增 `test_patch_clears_description_with_explicit_null` 与 `test_patch_lang_and_description`、
 > `test_privacy_history.py` 增 `test_clear_history_vacuums_sqlite` 与 `test_startup_purges_expired_history`、
 > `test_health.py` 增 `batch` 段断言与 `test_health_reports_store_mode`、
-> `test_corpus.py` 增 `test_per_file_size` 与 `test_per_language_mean`），前端 55 个 Vitest 单测（新增
-> `lib/batch-export.test.ts` 17 例：导出条目过滤、包裹拼装、文件名净化），e2e 26 例。
+> `test_corpus.py` 增 `test_per_file_size` 与 `test_per_language_mean`），前端 62 个 Vitest 单测（新增
+> `lib/batch-export.test.ts` 17 例：导出条目过滤、包裹拼装、文件名净化；`lib/model-hint.test.ts` 7 例：
+> 本地模型判定与耗时提示文案），e2e 26 例。
 >
 > 同轮修掉第二个静默 bug：`PATCH /styles/{id}` 与 `PATCH /lexicons/{id}` 都把请求体按
 > `if v is not None` 过滤，于是**显式传 `null` 想清空描述会被当成"没传"**——前端把描述删空后
@@ -1433,7 +1439,7 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 | R1 | 评分被"反向工程"绕过（用户改到不扣分但依然很 AI） | 中 | 中 | corpus 持续扩充 + 权重可配置；公开接受 PR 补规则 |
 | R2 | 误伤率：人写文本被判高分 | 中 | 高 | 八维中 7、8 为反向信号对冲；短文本降置信度；回归阈值双门（AI ≥65 **且** 人写 ≤35） |
 | R3 | OneDrive 导致构建慢/文件锁 | 高（本机） | 中 | §2.3 A 三件套（ignore + 长路径 + 迁盘建议） |
-| R4 | 开源用户用本地模型（CPU）改写慢（30–120s） | 中 | 中 | 默认推荐云端 OpenAI 兼容端点；UI 显示"本地模型预计耗时"；批量并发降到 1–2（**本项目开发环境不受影响**：开发默认走维护者提供的云端端点，不用本地 Ollama） |
+| R4 | 开源用户用本地模型（CPU）改写慢（30–120s） | 中 | 中 | 默认推荐云端 OpenAI 兼容端点；**UI 已显示本地模型耗时提示**（`apps/web/lib/model-hint.ts`，工作台徽章 + 批量页说明，2026-12-06）；批量并发降到 1–2（**本项目开发环境不受影响**：开发默认走维护者提供的云端端点，不用本地 Ollama） |
 | R5 | GitHub/Docker Hub 连通不稳 | 中 | 低 | 操作可重试；db/redis 镜像本机已备齐（compose pin 本地 tag），api/web 走本地构建，mirror/save-load 作兜底 |
 | R6 | 改写丢失事实/数字 | 中 | **高** | §6.3 数字与专名 100% 召回硬闸门，失败自动重试 |
 | R7 | lite 模式（SQLite）并发写限制 | 低 | 中 | lite 单 worker 明示；标准栈用 PG 可多 worker，但批量队列与限流仍在进程内，多副本需网关限流、任务按实例独立 |

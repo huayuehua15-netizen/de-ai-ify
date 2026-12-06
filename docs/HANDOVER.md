@@ -24,7 +24,7 @@
 | 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **182 passed, 1 skipped**（95s；183 收集） |
 | 后端静态 | `uv run --project apps/api ruff check apps/api` | All checks passed |
 | 后端格式 | `uv run --project apps/api ruff format --check apps/api` | 75 files already formatted |
-| 前端单测 | `pnpm --filter web test` | **55 passed（7 files）** |
+| 前端单测 | `pnpm --filter web test` | **62 passed（8 files）** |
 | 前端类型 | `pnpm --filter web exec tsc --noEmit` | 退出 0 |
 | 前端 lint | `pnpm --filter web lint` | 退出 0 |
 | e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **26 passed（26）**（51s，需先按 §3.2 起三件套） |
@@ -153,6 +153,19 @@ e2e：`apps/web/e2e/` 下 —— `smoke.spec.ts` 11（含 5 个页面可达，**
 > 两个容易踩的点：①`navigator.clipboard` 在非安全上下文（`http://192.168.x.x:3000`）下是
 > undefined，必须回退 `execCommand("copy")`；②`URL.revokeObjectURL` 立刻调用会让部分浏览器
 > 取消下载，要延后一拍（这里 1s）。
+
+### 2.9 「必须如实标注耗时预期」只写在文档里（已修）
+
+docs §3.2 与 §16 R4 都写着「文档与 UI 中必须如实标注耗时预期」「UI 显示本地模型预计耗时」，
+但 `grep -E '预计|耗时' apps/web` **零命中**——选本地 Ollama 的用户点完「一键改写」，
+等两分钟以为是卡死了，而这恰恰是 §16 标为「中概率」的风险。
+
+**修法**：新增 `apps/web/lib/model-hint.ts`（`isLocalProvider` / `latencyHint`，7 条单测），
+两处接上：工作台顶栏在 `kind === "ollama"` 时显示「本地模型较慢」徽章（`title` 写全 30–120 秒），
+`/batch` 在参数行给出「本地模型每条要 30–120 秒，整批会更久；关掉页面不影响服务端跑完」。
+
+> 判定只认 `kind`，不认 `base_url`：自建 OpenAI 兼容端点也可能慢，但那是用户自己的部署，
+> 自动贴「本地模型慢」的标签反而误导。
 
 ---
 
