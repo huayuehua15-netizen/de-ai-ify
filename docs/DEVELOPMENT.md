@@ -807,7 +807,7 @@ de-ai-ify/
 │  │  │  └─ settings/page.tsx  # 模型/隐私/风格设置
 │  │  ├─ components/           # editor/ score-panel/ highlight-layer/ diff-view/ version-tabs/
 │  │  ├─ lib/                  # api.ts sse.ts types.ts diff.ts（手写契约，未做 codegen）
-│  │  ├─ e2e/                  # Playwright 六个 spec
+│  │  ├─ e2e/                  # Playwright 七个 spec
 │  │  ├─ proxy.ts              # 服务端给 /api/* 补 Authorization（§7.5），浏览器零凭证
 │  │  └─ package.json
 │  └─ api/                     # Python 包 deaiify（uv 管理）
