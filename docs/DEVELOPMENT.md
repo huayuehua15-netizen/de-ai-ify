@@ -1,9 +1,10 @@
 # de-ai-ify 开发文档
 
-> **文档版本** v0.7 · **最后更新** 2026-12-06（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
+> **文档版本** v0.8 · **最后更新** 2026-12-06（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
 > **一句话**：一个可完全自托管的开源工具，用于检测并去除 AI 生成文本的"AI 味"，让 AI 辅助写作更自然、更具体、更像人写的。
 > **修订**
-> - **v0.7（2026-12-06）**：补齐三处「文档写了、代码没有」的契约——`DELETE /history/{id}` 单条删除（§4.3 自 v0.1 就承诺，实现里只有一键清除，现补端点 + `/history` 每行删除按钮）；`apps/web/proxy.ts` 服务端注入 `Authorization`（否则一开 `DEAIIFY_API_KEY` 网页全线 401，见 §7.5、§12.2）；`/health` 暴露 `store_mode` 让工作台在 `optin` 下显示单次保存勾选（§7.1、§10.1）。清理 provider 层零引用死代码（`_iter_to_text` / `ProviderCapabilities`）并修 `api/ratelimit.py` 的过时 docstring。按代码重写 §6.4 模型适配层接口、§6.5 客户端断连机制、§5.2 `jieba` 说明。**反向修正三处「文档比代码更能干」的前端描述**：§10.2 的「findings 虚拟化」实际是后端 `_MAX_FINDINGS = 200` 封顶 + 全量渲染；§10.3 的高亮方向写反了（真实是「光标 → 卡片」，overlay 是 `pointer-events-none`，`<mark>` 点不到）；§10.4 的「Diff 建议气泡」从未实现也不打算实现（`Finding` 下标指向原文，改写稿已被 LLM 重排，无稳定对齐）。补上 §14 承诺的 `.github/dependabot.yml`（npm + pip + actions，每月）与 §13.1 承诺的 `scripts/bench-analyze.mjs`（`pnpm bench:api`，本机实测中位数 14.7ms）。测试基线校准为后端 182（补完英文语料后）、前端 62、e2e 29。另补 `/batch` 的结果导出（§10.1）与本地模型耗时提示（§3.2）——批量页此前只能逐段手抄。
+> - **v0.8（2026-12-06）**：兑现 §5.4 那句「权重存放在 `engine/weights.json`，**可被高级用户覆盖**」——此前 `engine/analyze.py` 把路径写死成 `Path(__file__).parent / "weights.json"`，装好之后想调权重只能去改 site-packages，升级即丢。现由 `DEAIIFY_WEIGHTS_FILE`（或 `deaiify.toml` 的 `weights_file`）指定，默认仍读内置文件；四条护栏：未知维度名直接报错（写错 `cliches` 只会让该维度悄悄变 0 权重，分数看着正常却漏一个维度）、权重必须是非负数字、Σw 必须为正、按 `(路径, mtime)` 缓存所以改完文件不必重启进程。`deaiify doctor` 现在会打印实际读的是哪个文件（`weights=内置 …` / `weights=覆盖 …`）并在文件坏掉时以退出码 2 失败——「改完权重到底有没有生效」从此可验证。测试基线随之变为后端 **197**（新增 `tests/test_weights.py` 15 例）。
+> - **v0.7（2026-12-06）**：补齐三处「文档写了、代码没有」的契约——`DELETE /history/{id}` 单条删除（§4.3 自 v0.1 就承诺，实现里只有一键清除，现补端点 + `/history` 每行删除按钮）；`apps/web/proxy.ts` 服务端注入 `Authorization`（否则一开 `DEAIIFY_API_KEY` 网页全线 401，见 §7.5、§12.2）；`/health` 暴露 `store_mode` 让工作台在 `optin` 下显示单次保存勾选（§7.1、§10.1）。清理 provider 层零引用死代码（`_iter_to_text` / `ProviderCapabilities`）并修 `api/ratelimit.py` 的过时 docstring。按代码重写 §6.4 模型适配层接口、§6.5 客户端断连机制、§5.2 `jieba` 说明。**反向修正三处「文档比代码更能干」的前端描述**：§10.2 的「findings 虚拟化」实际是后端 `_MAX_FINDINGS = 200` 封顶 + 全量渲染；§10.3 的高亮方向写反了（真实是「光标 → 卡片」，overlay 是 `pointer-events-none`，`<mark>` 点不到）；§10.4 的「Diff 建议气泡」从未实现也不打算实现（`Finding` 下标指向原文，改写稿已被 LLM 重排，无稳定对齐）。补上 §14 承诺的 `.github/dependabot.yml`（npm + pip + actions，每月）与 §13.1 承诺的 `scripts/bench-analyze.mjs`（`pnpm bench:api`，本机实测中位数 14.7ms）。测试基线校准为后端 196、前端 62、e2e 29。另补 `/batch` 的结果导出（§10.1）与本地模型耗时提示（§3.2）——批量页此前只能逐段手抄。
 > - **v0.6（2026-12-01）**：补齐 §11 承诺但未实现的 CLI 契约——`deaiify.toml` 配置层（优先级 env > .env > TOML > 默认值，敏感项不读配置文件）、`lex add` / `lex import`、`serve --api-docs`（文档页默认关闭）；修 `_term_row` 丢弃 `layer` 字段的 bug（自定义词条曾全部退化为 `cliches` 层）。同步 §9 仓库结构、§15 测试计数与 §11 命令表。同时兑现两处「文档有、代码无」的承诺：`purge_expired` 接进启动钩子并按 `DEAIIFY_HISTORY_PURGE_INTERVAL_S` 周期执行；`DELETE /history` 在 SQLite 下补 `VACUUM`（§8.2）。`/health` 增加 `batch` 段暴露进程内结果缓存占用；`/lexicon` 页补词库改名/描述/语言编辑（原先后端有 `PATCH` 而前端无入口）。另修 `PATCH /styles` 与 `PATCH /lexicons` 无法清空可选文本字段的静默 bug（显式 `null` 曾被当成"没传"）。最后补上第三处「文档有、代码无」：`/health` 暴露 `store_mode`，工作台在 `optin` 下给出「保存这次原文」勾选——此前 Web 端从未传 `store`，`optin` 模式在 UI 上等于没开（§4.3、§10.1）。
 > - **v0.5（2026-11-24）**：自定义改写风格落地——`rewrite_styles` 表 + `/styles` CRUD + Web `/styles` 页；内置 5 种保持只读（代码内定义）。改写/批量/CLI 均可按 id 使用自定义风格（§6.1、§7.1、§8.1、§10.1）。
 > - **v0.4（2026-11-23）**：按代码实现修正存储/限流/前端类型的描述——Redis 当前只参与健康检查，限流与批量队列都在进程内（§3.2、§3.3、§4.1、§7.5、§12.3、§16 R7）；`packages/api-types` 代码生成未落地，前端类型为手写（§7.1）。补 v0.2.0 发布状态。
@@ -386,6 +387,16 @@ score = round( Σ wᵢ × dimensionᵢ )     # 0–100，AI 味浓度
 - **各维度灵敏度系数（×62 套话、×100 模板、CV 0.55/0.35 等）均由 `corpus/` 回归校准确定**——改动任何系数必须跑 `pnpm test`（见 §13.1 与 corpus/README.md）；
 - 权重存放在 `engine/weights.json`，可被高级用户覆盖，**调权重必须跑 corpus 回归**（§13）；
 - 短文本保护：字数 < 120 时各维按字数比例衰减置信度，`stats.confidence` 标 `low`，UI 提示"样本过短，评分仅供参考"。
+
+> **实现注记（2026-12-06）**：「可被高级用户覆盖」此前只是这句话——`analyze.py` 把
+> `Path(__file__).parent / "weights.json"` 写死了，装好之后想改只能去动 site-packages，
+> 升级即丢。现在由 `DEAIIFY_WEIGHTS_FILE`（或 `deaiify.toml` 的 `weights_file`）指定，
+> 默认仍读内置文件。四条护栏：**未知维度名直接报错**（写错 `cliches` 只会让该维度悄悄
+> 变 0 权重，分数看着正常却漏掉一个维度）；权重必须是非负数字；Σw 必须为正；按
+> `(路径, mtime)` 缓存，所以改完文件**不必重启进程**。`deaiify doctor` 会打印实际读的
+> 是哪个文件（`weights=内置 …` / `weights=覆盖 …`）并在文件坏掉时以退出码 2 失败。
+> 文件按 `utf-8-sig` 读——Windows 记事本与 `Set-Content -Encoding UTF8` 都会写 BOM，
+> 用 `utf-8` 硬读会把合法配置报成 `Unexpected UTF-8 BOM`，而本项目的部署平台正是 Windows。
 
 #### 5.4.1 文体感知权重（误判修正，2026-11-04 实测驱动）
 
@@ -1414,13 +1425,15 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 > 导致**所有**自定义词条（API 与 CLI 两条写入路径）都退化成 `cliches` 层——
 > 归错检测器、命中数与分数都跟着偏。
 >
-> 测试基线更新：后端 **182 passed / 1 skipped**（新增 `test_config_toml.py` 9 例、`test_cli_serve.py` 4 例、
+> 测试基线更新：后端 **197 passed / 1 skipped**（新增 `test_config_toml.py` 9 例、`test_cli_serve.py` 4 例、
 > `test_cli_lex.py` 10 例、`test_api_analyze.py` 增 `test_openapi_closed_by_default`、
 > `test_api_styles.py` 增 `test_patch_can_clear_description`、
 > `test_api_lexicons.py` 增 `test_patch_clears_description_with_explicit_null` 与 `test_patch_lang_and_description`、
 > `test_privacy_history.py` 增 `test_clear_history_vacuums_sqlite` 与 `test_startup_purges_expired_history`、
 > `test_health.py` 增 `batch` 段断言与 `test_health_reports_store_mode`、
-> `test_corpus.py` 增 `test_per_file_size` 与 `test_per_language_mean`），前端 62 个 Vitest 单测（新增
+> `test_corpus.py` 增 `test_per_file_size` 与 `test_per_language_mean`、
+> `test_weights.py` 15 例：覆盖文件生效 / 归一化 / 改文件不必重启 / 带 BOM 也能读 /
+> 缺文件·坏 JSON·未知维度·负数·非数字·Σw≤0·非对象七类拒绝 / `doctor` 两条），前端 62 个 Vitest 单测（新增
 > `lib/batch-export.test.ts` 17 例：导出条目过滤、包裹拼装、文件名净化；`lib/model-hint.test.ts` 7 例：
 > 本地模型判定与耗时提示文案），e2e 29 例。
 >

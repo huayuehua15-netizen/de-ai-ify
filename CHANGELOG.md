@@ -49,6 +49,15 @@
 - **本地模型耗时提示**（docs §3.2 与 §16 R4 承诺、UI 一直没做）：`apps/web/lib/model-hint.ts`
   统一判定，工作台顶栏在选到 `ollama` 时显示「本地模型较慢」徽章，批量页给出
   「每条要 30–120 秒，整批会更久」——此前用户只会以为卡死了
+- **维度权重真的可以覆盖了**：docs §5.4 一直写着「权重存放在 `engine/weights.json`，可被高级用户
+  覆盖」，但 `engine/analyze.py` 把路径写死成包内文件，装好之后想调权重只能去改 site-packages，
+  升级即丢。新增 `DEAIIFY_WEIGHTS_FILE`（或 `deaiify.toml` 的 `weights_file`），默认仍读内置文件；
+  四条护栏：未知维度名直接报错（写错 `cliches` 只会让该维度悄悄变 0 权重，分数看着正常却漏一个
+  维度）、权重必须是非负数字、Σw 必须为正、按 `(路径, mtime)` 缓存所以改完文件不必重启进程。
+  `deaiify doctor` 现在打印实际读的是哪个文件（`weights=内置 …` / `weights=覆盖 …`），
+  文件坏掉时以退出码 2 失败——「改完权重到底生效没有」从此可验证（`tests/test_weights.py` 15 例；含带 BOM 的配置文件也能读——
+  Windows 记事本与 `Set-Content -Encoding UTF8` 都会写 BOM，用 `utf-8` 硬读会把合法配置报成
+  `Unexpected UTF-8 BOM`）
 
 ### 修复
 
@@ -92,7 +101,7 @@
 - 重做中英文 README：卖点、真实截图、架构图、测试数据、设计取舍与已知限制
 - 新增改写 Diff 截图、静态架构图与社交预览图（`docs/assets/`）
 - 批量页全链路 e2e（`apps/web/e2e/batch.spec.ts`，3 例）：提交 → 轮询跑完 → 逐条分数与正文 → 导出 `.txt` → 刷新带 `?job=` 的 URL 进度还在 → 单条复制走轻提示。此前 `/batch` 在 e2e 里只有「页面可达」一条，用户真正走的那段路从没被点过
-- 测试计数校准（以实测为准）：后端 182 passed / 1 skipped，前端 62 个 Vitest，e2e 29 例
+- 测试计数校准（以实测为准）：后端 197 passed / 1 skipped，前端 62 个 Vitest，e2e 29 例
   （`npx playwright test --list` 为准；`smoke.spec.ts` 里 5 个页面可达用例由 `for` 循环生成）
 
 ## [0.2.0] - 2026-11-23

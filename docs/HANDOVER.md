@@ -15,13 +15,13 @@
 | 工作树 | 干净（`git status --porcelain -uall` 为空） |
 | 应用版本 | `0.2.0`（`package.json` / `apps/api/pyproject.toml` 一致） |
 | 引擎版本 | `engine_version = 1.0.0`（`apps/api/src/deaiify/engine/version.py`，独立于应用版本） |
-| 规模 | 跟踪文件 185 个；Python 源码 6636 行 + 测试 3086 行 / TS+TSX+CSS 5322 行 |
+| 规模 | 跟踪文件 195 个；Python 包 6693 行 + 测试 3276 行 / Web 端 TS+TSX+CSS 6808 行 |
 
 ### 门禁基线（2026-12-06 实测，全绿）
 
 | 门 | 命令 | 结果 |
 |---|---|---|
-| 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **182 passed, 1 skipped**（95s；183 收集） |
+| 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **197 passed, 1 skipped**（133s；198 收集） |
 | 后端静态 | `uv run --project apps/api ruff check apps/api` | All checks passed |
 | 后端格式 | `uv run --project apps/api ruff format --check apps/api` | 75 files already formatted |
 | 前端单测 | `pnpm --filter web test` | **62 passed（8 files）** |
@@ -38,11 +38,12 @@
 
 ```
 test_api_providers       19   test_cli_lex             14   test_config_toml    9
-test_cli                 17   test_api_rewrite         14   test_api_analyze    9
-test_api_batch           15   test_api_lexicons        12   test_privacy_history 8
-test_register            15   test_engine              11   test_segment        8
-test_api_styles           8   test_corpus               7   test_health         6
-test_cli_serve            4   test_api_rewrite_respx    4   test_config         3
+test_cli                 17   test_weights             15   test_api_analyze    9
+test_register            15   test_api_rewrite         14   test_api_styles     8
+test_api_batch           15   test_api_lexicons        12   test_segment        8
+test_privacy_history      8   test_engine              11   test_corpus         7
+test_health               6   test_api_rewrite_respx    4   test_cli_serve      4
+test_config               3
 ```
 
 e2e：`apps/web/e2e/` 下 —— `smoke.spec.ts` 11（含 5 个页面可达，**由 `for` 循环生成**）/ `editor` 6 / `rewrite` 4 / `privacy` 3 / `lexicon` 2 / `batch` 3。
@@ -182,6 +183,30 @@ docs §3.2 与 §16 R4 都写着「文档与 UI 中必须如实标注耗时预�
 > 踩点：`page.waitForEvent("download")` 必须和点击放进同一个 `Promise.all`，
 > 先点后等会漏事件（下载在点击那一刻就触发了）。剪贴板用例需要在
 > `context.grantPermissions(["clipboard-read","clipboard-write"])` 下跑。
+
+### 2.11 「权重可被高级用户覆盖」只是一句话（已修）
+
+docs §5.4 写着「权重存放在 `engine/weights.json`，**可被高级用户覆盖**」，但
+`engine/analyze.py` 把路径写死成 `Path(__file__).parent / "weights.json"`——
+`grep -E 'load_weights|weights_file|WEIGHTS_PATH'` 全仓只有定义处那 4 行，
+**没有任何环境变量或配置项**。装好之后想调权重只能进 site-packages 改，
+升级即丢；改没改上也无从验证（没有任何地方打印它读了哪个文件）。
+
+**修法**：`DEAIIFY_WEIGHTS_FILE`（或 `deaiify.toml` 的 `weights_file`）指定覆盖文件，
+默认仍读内置；`analyze.py` 里 `load_weights()` 改为按 `(路径, mtime)` 缓存
+（改文件立刻生效、不必重启）。四条护栏，每条都对应一种"看着正常其实错了"：
+
+- **未知维度名直接报错**——把 `cliche` 写成 `cliches` 只会让套话维度悄悄变 0 权重，
+  总分照样归一化到 0–100，看不出少了一维；
+- 权重必须是非负数字（`"0.18"` 字符串、`true` 都拒绝）；
+- Σw 必须为正，否则归一化会除零；
+- 内置文件永不被写（它是升级/回滚的基线）。
+
+`deaiify doctor` 现在打印 `weights=内置 <path>  (top3: …)` 或 `weights=覆盖 <path> (top3: …)`，
+文件坏掉时以退出码 2 失败——「改完权重到底生效没有」这个问题终于有地方问了。
+`apps/api/tests/test_weights.py` 15 例覆盖上述全部路径，含两条 `doctor` 用例；
+另有一条专测「带 BOM 的文件也能读」——Windows 记事本和 `Set-Content -Encoding UTF8`
+都会写 BOM，用 `utf-8` 硬读会把合法配置误报成坏 JSON。
 
 ---
 
