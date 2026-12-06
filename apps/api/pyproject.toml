@@ -29,8 +29,8 @@ dependencies = [
     "tenacity>=9.2,<10.0",
     "redis>=8.1,<9.0",
     "openai>=3.31,<4.0",
-    "anthropic>=1.14,<2.0",
-    "cryptography>=43,<47",
+    "anthropic>=1.14,<3.0",
+    "cryptography>=43,<52",
 ]
 
 [project.urls]
