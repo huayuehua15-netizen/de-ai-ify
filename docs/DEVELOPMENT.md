@@ -3,7 +3,7 @@
 > **文档版本** v0.7 · **最后更新** 2026-12-06（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
 > **一句话**：一个可完全自托管的开源工具，用于检测并去除 AI 生成文本的"AI 味"，让 AI 辅助写作更自然、更具体、更像人写的。
 > **修订**
-> - **v0.7（2026-12-06）**：补齐三处「文档写了、代码没有」的契约——`DELETE /history/{id}` 单条删除（§4.3 自 v0.1 就承诺，实现里只有一键清除，现补端点 + `/history` 每行删除按钮）；`apps/web/proxy.ts` 服务端注入 `Authorization`（否则一开 `DEAIIFY_API_KEY` 网页全线 401，见 §7.5、§12.2）；`/health` 暴露 `store_mode` 让工作台在 `optin` 下显示单次保存勾选（§7.1、§10.1）。清理 provider 层零引用死代码（`_iter_to_text` / `ProviderCapabilities`）并修 `api/ratelimit.py` 的过时 docstring。按代码重写 §6.4 模型适配层接口、§6.5 客户端断连机制、§5.2 `jieba` 说明。**反向修正三处「文档比代码更能干」的前端描述**：§10.2 的「findings 虚拟化」实际是后端 `_MAX_FINDINGS = 200` 封顶 + 全量渲染；§10.3 的高亮方向写反了（真实是「光标 → 卡片」，overlay 是 `pointer-events-none`，`<mark>` 点不到）；§10.4 的「Diff 建议气泡」从未实现也不打算实现（`Finding` 下标指向原文，改写稿已被 LLM 重排，无稳定对齐）。补上 §14 承诺的 `.github/dependabot.yml`（npm + pip + actions，每月）与 §13.1 承诺的 `scripts/bench-analyze.mjs`（`pnpm bench:api`，本机实测中位数 14.7ms）。测试基线校准为后端 180、前端 38、e2e 26。
+> - **v0.7（2026-12-06）**：补齐三处「文档写了、代码没有」的契约——`DELETE /history/{id}` 单条删除（§4.3 自 v0.1 就承诺，实现里只有一键清除，现补端点 + `/history` 每行删除按钮）；`apps/web/proxy.ts` 服务端注入 `Authorization`（否则一开 `DEAIIFY_API_KEY` 网页全线 401，见 §7.5、§12.2）；`/health` 暴露 `store_mode` 让工作台在 `optin` 下显示单次保存勾选（§7.1、§10.1）。清理 provider 层零引用死代码（`_iter_to_text` / `ProviderCapabilities`）并修 `api/ratelimit.py` 的过时 docstring。按代码重写 §6.4 模型适配层接口、§6.5 客户端断连机制、§5.2 `jieba` 说明。**反向修正三处「文档比代码更能干」的前端描述**：§10.2 的「findings 虚拟化」实际是后端 `_MAX_FINDINGS = 200` 封顶 + 全量渲染；§10.3 的高亮方向写反了（真实是「光标 → 卡片」，overlay 是 `pointer-events-none`，`<mark>` 点不到）；§10.4 的「Diff 建议气泡」从未实现也不打算实现（`Finding` 下标指向原文，改写稿已被 LLM 重排，无稳定对齐）。补上 §14 承诺的 `.github/dependabot.yml`（npm + pip + actions，每月）与 §13.1 承诺的 `scripts/bench-analyze.mjs`（`pnpm bench:api`，本机实测中位数 14.7ms）。测试基线校准为后端 182（补完英文语料后）、前端 55、e2e 26。另补 `/batch` 的结果导出（§10.1）——批量页此前只能逐段手抄。
 > - **v0.6（2026-12-01）**：补齐 §11 承诺但未实现的 CLI 契约——`deaiify.toml` 配置层（优先级 env > .env > TOML > 默认值，敏感项不读配置文件）、`lex add` / `lex import`、`serve --api-docs`（文档页默认关闭）；修 `_term_row` 丢弃 `layer` 字段的 bug（自定义词条曾全部退化为 `cliches` 层）。同步 §9 仓库结构、§15 测试计数与 §11 命令表。同时兑现两处「文档有、代码无」的承诺：`purge_expired` 接进启动钩子并按 `DEAIIFY_HISTORY_PURGE_INTERVAL_S` 周期执行；`DELETE /history` 在 SQLite 下补 `VACUUM`（§8.2）。`/health` 增加 `batch` 段暴露进程内结果缓存占用；`/lexicon` 页补词库改名/描述/语言编辑（原先后端有 `PATCH` 而前端无入口）。另修 `PATCH /styles` 与 `PATCH /lexicons` 无法清空可选文本字段的静默 bug（显式 `null` 曾被当成"没传"）。最后补上第三处「文档有、代码无」：`/health` 暴露 `store_mode`，工作台在 `optin` 下给出「保存这次原文」勾选——此前 Web 端从未传 `store`，`optin` 模式在 UI 上等于没开（§4.3、§10.1）。
 > - **v0.5（2026-11-24）**：自定义改写风格落地——`rewrite_styles` 表 + `/styles` CRUD + Web `/styles` 页；内置 5 种保持只读（代码内定义）。改写/批量/CLI 均可按 id 使用自定义风格（§6.1、§7.1、§8.1、§10.1）。
 > - **v0.4（2026-11-23）**：按代码实现修正存储/限流/前端类型的描述——Redis 当前只参与健康检查，限流与批量队列都在进程内（§3.2、§3.3、§4.1、§7.5、§12.3、§16 R7）；`packages/api-types` 代码生成未落地，前端类型为手写（§7.1）。补 v0.2.0 发布状态。
@@ -851,9 +851,14 @@ de-ai-ify/
 | `/styles` | 风格管理 | 内置 5 种只读展示；自定义风格 CRUD（名称/描述/prompt），保存即出现在工作台 |
 | `/settings` | 设置 | provider 与 key（存后端 `provider_configs`/env，UI 只测连通）、默认供应商。**隐私开关不在 UI**：`DEAIIFY_STORE` 是部署级环境变量（改了要重启），UI 只能读 `/health` 的 `store_mode` 并在工作台给出「保存这次原文」的单次勾选 |
 | `/history` | 历史 | `store=never` 时显示空态说明，而非报错；optin 下每行可单独删除（`DELETE /history/{id}`） |
+| `/batch` | 批量改写 | 粘贴多段（`---` 分隔行或空行分段）或多选 `.txt/.md`（≤50）；`?job=<id>` 续看进度；逐条展示状态与分数变化；**跑完可「复制全部 / 导出 .txt」，每行也可单独复制 / 下载**（有正文的条目才算数） |
 
 工作台与 `/batch` 顶部的「词库」chip 就是 `lexicon_ids` 的入口：不选就只用内置词库；
 内置停用清单（`/lexicon` 页的开关）是全局的，不需要也不应该在这里按次勾选。
+
+> **实现注记（2026-12-06）**：上表原先漏了 `/batch`——它是第 6 个页面（`apps/web/app/batch/page.tsx`），
+> M4 就交付了，只是没进这张表。同时补上导出能力：`JobPanel` 原来只有「展开全文 / 收起」，
+> 跑完 8 段改写只能一段段手抄。
 
 ### 10.2 交互与状态流
 
@@ -1075,7 +1080,7 @@ DEAIIFY_REWRITE_TIMEOUT_S=120
 | **corpus 回归** | pytest + `corpus/` | 合计 AI ≥50 条均分 ≥65、人写 ≥50 条均分 ≤35；**分语言另算** AI ≥60 / 人写 ≤40，且四个文件各 ≥20 条；权重或词库改动必须全绿 |
 | 服务层 | pytest-asyncio + respx | 改写流程、质量闸门重试、SSE 事件顺序、模型超时/429/5xx |
 | API 契约 | httpx TestClient | 全端点 schema、错误码、鉴权开关 |
-| 前端单测 | Vitest | sse 解析器、diff 渲染、overlay 对齐纯函数 |
+| 前端单测 | Vitest | sse 解析器、diff 渲染、overlay 对齐纯函数、批量分段与**导出拼装**、鉴权头注入 |
 | E2E 冒烟 | Playwright | 首屏评分与八维、命中联动、overlay 六项排版对齐与滚动同步、万字输入延迟、改写全链路（假上游）、**隐私模式下落库无原文** |
 | 性能 | `scripts/bench-analyze.mjs`（`pnpm bench:api`） | 1 万字 analyze < 100ms（本机手工跑，**不进 CI**——runner 抖动会让它时红时绿；加 `--strict` 才在超预算时 exit 1） |
 
@@ -1404,7 +1409,8 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 > `test_api_lexicons.py` 增 `test_patch_clears_description_with_explicit_null` 与 `test_patch_lang_and_description`、
 > `test_privacy_history.py` 增 `test_clear_history_vacuums_sqlite` 与 `test_startup_purges_expired_history`、
 > `test_health.py` 增 `batch` 段断言与 `test_health_reports_store_mode`、
-> `test_corpus.py` 增 `test_per_file_size` 与 `test_per_language_mean`），前端 38 个 Vitest 单测，e2e 26 例。
+> `test_corpus.py` 增 `test_per_file_size` 与 `test_per_language_mean`），前端 55 个 Vitest 单测（新增
+> `lib/batch-export.test.ts` 17 例：导出条目过滤、包裹拼装、文件名净化），e2e 26 例。
 >
 > 同轮修掉第二个静默 bug：`PATCH /styles/{id}` 与 `PATCH /lexicons/{id}` 都把请求体按
 > `if v is not None` 过滤，于是**显式传 `null` 想清空描述会被当成"没传"**——前端把描述删空后

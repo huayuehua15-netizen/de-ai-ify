@@ -24,7 +24,7 @@
 | 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **182 passed, 1 skipped**（95s；183 收集） |
 | 后端静态 | `uv run --project apps/api ruff check apps/api` | All checks passed |
 | 后端格式 | `uv run --project apps/api ruff format --check apps/api` | 75 files already formatted |
-| 前端单测 | `pnpm --filter web test` | **38 passed（6 files）** |
+| 前端单测 | `pnpm --filter web test` | **55 passed（7 files）** |
 | 前端类型 | `pnpm --filter web exec tsc --noEmit` | 退出 0 |
 | 前端 lint | `pnpm --filter web lint` | 退出 0 |
 | e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **26 passed（26）**（51s，需先按 §3.2 起三件套） |
@@ -53,7 +53,7 @@ e2e：`apps/web/e2e/` 下 —— `smoke.spec.ts` 11（含 5 个页面可达，**
 
 ## 2. 这几轮修掉的东西：全是「文档有、代码无」
 
-这个项目最大的技术债不是 bug，是**规格文档跑在实现前面**。四个最典型的：
+这个项目最大的技术债不是 bug，是**规格文档跑在实现前面**。下面按「最典型」到「顺手」排：
 
 ### 2.1 自定义词库是半条链路（已修）
 
@@ -134,6 +134,25 @@ e2e：`apps/web/e2e/` 下 —— `smoke.spec.ts` 11（含 5 个页面可达，**
 > 因为 `_find_runs` 要求 ≥3 句连续同构且句长差 ≤15%，英文一个逗号断句就散了）；
 > `nominalization` 又逢 `-tion/-ment/-ity` 就命中，短篇里恒 100。真正能拉开的只有
 > 套话（`cliche`）与连接词（`connectives`）密度——写英文 AI 样本时，堆这两层最有效。
+
+### 2.8 批量跑完拿不回结果（已修）
+
+`/batch` 是「一次几十段」的场景，但 `JobPanel` 只有「展开全文 / 收起」——
+跑完 8 段改写，用户只能一段段手抄。既没有复制，也没有导出，**这条链路的产出是死的**。
+（`grep -E 'clipboard|download|Blob|导出' apps/web/components/batch-page.tsx` 零命中。）
+
+**修法**：新增纯函数模块 `apps/web/lib/batch-export.ts`（`exportableItems` / `buildBundle` /
+`safeFileName` / `bundleFileName`，17 条单测），组件只负责触发：
+
+- 总览区「复制全部（N 段）/ 导出 .txt」——N 是**有正文的条目数**，不是 `job.total`；
+- 每行「复制 / 下载」，文件名取 `序号-标题`；
+- 导出内容 = 头部（任务号 / 风格 / 模型 / 导出时间 / 段数统计）+ 逐段（标题、AI 味 before → after（Δ）、闸门、正文）；
+- 服务重启后 `item.text` 为 null 的条目**如实少几段并在头部写明**，不补空段落——
+  这跟「重启后显示『正文不保留』」是同一套隐私语义，导出不该假装数据还在。
+
+> 两个容易踩的点：①`navigator.clipboard` 在非安全上下文（`http://192.168.x.x:3000`）下是
+> undefined，必须回退 `execCommand("copy")`；②`URL.revokeObjectURL` 立刻调用会让部分浏览器
+> 取消下载，要延后一拍（这里 1s）。
 
 ---
 
