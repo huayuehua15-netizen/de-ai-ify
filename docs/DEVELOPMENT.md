@@ -577,6 +577,25 @@ User 模板：`{style_constraints}` + 原文（用 `<<<ORIGINAL` / `ORIGINAL>>>`
 
 附加校验：字数比 ∈ [0.6, 1.6]、专有名词/数字召回率 = 100%（用正则抽取原文的数字与专名逐一比对，缺失即判失败）。
 
+> **实现注记（2026-12-06）**：判定顺序、阈值与代码一致（`services/rewrite.py:evaluate_gate()`），
+> 但有两个容易按字面理解错的地方：
+>
+> - **锚点不是"召回率"**：`extract_anchors()` 取「数字正则 `\d+(?:\.\d+)?`」与「`\b[A-Z][a-zA-Z]{2,}\b`
+>   的拉丁专名」两个集合的并集，减去一张 45 词的小写停用表（`_EN_STOP`，`the/this/with/…`，
+>   与 `vagueness` 检测器同一口径）。判据是 `extract_anchors(原文) - extract_anchors(改写)` **为空**——
+>   即"一个都不能丢"，不是按比例算召回率。中文专名**完全抽不到**（正则只认拉丁大写开头），
+>   所以中文的事实保真实际只靠「数字」，人名地名换掉了闸门不会报警——这是已记录的局限，
+>   不是可实现而没实现。
+> - **闸门会重评分，所以 `disabled` / `extra_terms` 必须一起传**：`evaluate_gate()` 内部再调
+>   `analyze(rewritten, extra_terms=…, disabled=…)`；只传原文、不传停用清单的话，改写稿会用
+>   "全量内置词库"重评，而基线是被停用过的——**同一个系统里两套标准，闸门量的不是同一件事**。
+>   `services/rewrite.py` 就是把两者打包成 `gate_ctx = {"extra_terms": …, "disabled": …}` 再
+>   `**gate_ctx` 传给两处调用点的（`rewrite_one` 与 `stream_rewrite`）。
+> - 顺序是**先锚点、再字数比、最后看 Δ**：锚点缺失时即便分数掉了 30 分也是 `fail`，
+>   界面上看到的是「丢失事实锚点」而不是分数原因。
+> - `weak` 的区间是 `-10 < Δ < 0`（严格小于 0），`Δ = 0` 归 `fail`；`gate: false` 时不走这段，
+>   直接 `gate="off"` 且 `score_after = score_before`（见 §7.3 的 `version` 事件）。
+
 ### 6.4 模型适配层接口
 
 ```python
