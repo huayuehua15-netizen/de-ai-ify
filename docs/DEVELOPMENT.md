@@ -1,8 +1,9 @@
 # de-ai-ify 开发文档
 
-> **文档版本** v0.11 · **最后更新** 2026-12-06（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
+> **文档版本** v0.12 · **最后更新** 2026-12-06（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
 > **一句话**：一个可完全自托管的开源工具，用于检测并去除 AI 生成文本的"AI 味"，让 AI 辅助写作更自然、更具体、更像人写的。
 > **修订**
+> - **v0.12（2026-12-06）**：批量页补上单条字数上限的可见性。后端是按条校验的（`api/routers/batch.py`：`if len(item.text) > settings.max_text_chars` → `invalid_text`「第 N 条超过 X 字上限」），只要一条超就整批 400；而 `/batch` 页只有总字数（`totalChars`），上限 `limits.max_text_chars` 从 `/health` 拿——工作台读了、批量页没读。于是用户粘一篇长文，点「开始改写」→ 弹一句「第 3 条超了」→ 自己回去数到第 3 条。新增 `apps/web/lib/draft-limits.ts`（`oversizedIndexes` / `oversizeWarning`，9 例单测）与 `batch.spec.ts` 第 4 例：清单标红写明超出多少、提交按钮置灰、提示指明「第 1 条 20,001 字」；拆短后立刻恢复可提交。前端单测 68 → **77（10 files）**，e2e 31 → **32**。
 > - **v0.11（2026-12-06）**：修一处「后端先有、前端漏了」的契约缺口——`RewriteRequest.styles` 的 `max_length=6` 与三个请求体 `lexicon_ids` 的 `max_length=20` 早就写在 `api/schemas.py` 里，但工作台与 `/batch` 的 chip 是 `[...prev, id]` 无限追加：内置 5 种风格 + 2 个自定义全勾上就是 7 个，提交时才被 pydantic 拦成 422，界面上只剩一句「改写失败：…」。新增 `apps/web/lib/selection.ts`（`MAX_STYLES` / `MAX_LEXICONS` / `toggleCapped` / `atCapBlocking`）供两页共用，到顶后未选中的 chip 置灰并 `aria-disabled`，已选中的仍可取消；配 6 例单测。§10.2 补上这条交互与实现注记。前端单测 62 → **68（9 files）**。顺带删掉 `apps/web/public/` 里 create-next-app 留下的 5 个零引用 SVG（`file` / `globe` / `next` / `vercel` / `window`，`git grep` 在 md/json/mjs/yml/ts/tsx/css 里对它们零命中）。
 > - **v0.10（2026-12-06）**：继续按代码校准文档。§5.1 的输入输出契约写的是 `custom_lexicon: Lexicon | None`，实际参数是 `extra_terms` / `disabled`（引擎保持零 I/O，只认 `Term` 列表与停用集合），返回值也漏了 `band_label` 与三个 `text_register*` 字段；顺手修掉一处失效引用（`§5.8` 不存在，文体感知在 §5.4.1）。§9 仓库结构按 `git ls-files` 重列——`components/highlight-layer` 根本不存在（高亮层是 `editor.tsx` 内部 overlay），`lib/` 实际 8 个文件而非 4 个。§12.2 的 Compose 结构图里画着 `ollama` 服务与 `local-llm` profile，**实际只有 `full` 一个 profile**（`db`/`redis` 属默认组），附录 A 术语表与 §15 M5 交付的「双 profile」同样改正，并补上容器内连宿主 Ollama 的正确做法（`host.docker.internal`）。
 > - **v0.9（2026-12-06）**：补上 `/styles` 的 e2e——它此前和 `/batch` 一样，只有 `smoke.spec.ts` 里「页面可达」一条，而自定义风格这条路横跨三处（`/styles` 表单 → `fetchStyles()` 的 id→名字映射 → 工作台 chip 与版本 Tabs 的 `labels`），任何一环断掉页面都不报错，只是显示成 32 位 hex 或干脆不出现。新增 `apps/web/e2e/styles.spec.ts`（2 例）：建 → 工作台 chip 显示人类可读的名字并可勾选 → 改名后 chip 跟着变 → **清空描述真的被清空**（钉住 §15 M5 记录的那个 `PATCH` 静默 bug）→ 删除后消失；以及内置风格只读、新建态没有删除按钮。e2e 总量 29 → **31**。
@@ -999,7 +1000,7 @@ de-ai-ify/
 | `/styles` | 风格管理 | 内置 5 种只读展示；自定义风格 CRUD（名称/描述/prompt），保存即出现在工作台 |
 | `/settings` | 设置 | provider 与 key（存后端 `provider_configs`/env，UI 只测连通）、默认供应商。**隐私开关不在 UI**：`DEAIIFY_STORE` 是部署级环境变量（改了要重启），UI 只能读 `/health` 的 `store_mode` 并在工作台给出「保存这次原文」的单次勾选 |
 | `/history` | 历史 | `store=never` 时显示空态说明，而非报错；optin 下每行可单独删除（`DELETE /history/{id}`） |
-| `/batch` | 批量改写 | 粘贴多段（`---` 分隔行或空行分段）或多选 `.txt/.md`（≤50）；`?job=<id>` 续看进度；逐条展示状态与分数变化；**跑完可「复制全部 / 导出 .txt」，每行也可单独复制 / 下载**（有正文的条目才算数） |
+| `/batch` | 批量改写 | 粘贴多段（`---` 分隔行或空行分段）或多选 `.txt/.md`（≤50）；`?job=<id>` 续看进度；逐条展示状态与分数变化；**跑完可「复制全部 / 导出 .txt」，每行也可单独复制 / 下载**（有正文的条目才算数）；单条超过 `limits.max_text_chars` 时清单标红、提交按钮置灰（后端按条校验，一条超就整批 400） |
 
 工作台与 `/batch` 顶部的「词库」chip 就是 `lexicon_ids` 的入口：不选就只用内置词库；
 内置停用清单（`/lexicon` 页的开关）是全局的，不需要也不应该在这里按次勾选。
@@ -1024,6 +1025,8 @@ de-ai-ify/
 - 大文本：> 20k 字由 `char-limit.tsx` 提示截断；高亮**不做虚拟化**——命中数由后端
   `_MAX_FINDINGS = 200` 封顶（`engine/analyze.py`），200 个 `<mark>` 的 DOM 开销可忽略，
   引入虚拟列表反而要处理与 textarea 滚动同步的第二套坐标（见本条下方实现注记）；
+- 单条字数上限（`/batch`）：上限取 `/health` 的 `limits.max_text_chars`，超限条目在待处理清单里
+  标红并写明超了多少，提交按钮置灰、提示指明「第 N 条」——后端按条校验，一条超就整批 400；
 - 多选上限：风格最多 6 个、词库最多 20 个（`lib/selection.ts` 的 `MAX_STYLES` /
   `MAX_LEXICONS`，对齐 `RewriteRequest.styles` 与三个请求体的 `lexicon_ids`
   `max_length`）。到顶后未选中的 chip 置灰并 `aria-disabled`，title 说明原因——
@@ -1488,9 +1491,9 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 - [x] 未配置模型时评分可用、改写有引导；
 - [x] 中文 IME 输入、粘贴万字不卡顿（输入延迟 < 50ms）。
 
-> **实现注记（2026-12-06 校准）**：`apps/web/e2e/` 七个 spec 共 **31 例**
+> **实现注记（2026-12-06 校准）**：`apps/web/e2e/` 七个 spec 共 **32 例**
 > （`npx playwright test --list` 实测：smoke 11 / editor 6 / rewrite 4 / privacy 3 /
-> lexicon 2 / batch 3 / styles 2），接进 CI 的 `web` job。
+> batch 4 / lexicon 2 / styles 2），接进 CI 的 `web` job。
 >
 > - `smoke.spec.ts`（11 例）：**首屏与评分** 6 例——首屏元素齐全 / 粘贴后出总分与八维与
 >   命中列表 / 示例文本一键填入 / 命中卡片与原文高亮联动 / 清空复位 / 全选删除能清空全文；
@@ -1511,10 +1514,13 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 >   记下基线分 → 点词库 chip → `/analyze` 带上 `lexicon_ids` → 分数必须变高；
 >   第 2 例验 chip 的选中态在视觉上可区分（实心 vs 虚线边框）。
 >   这条链路此前整段缺失：`/lexicon` 页写进库的词条对编辑器毫无影响。
-> - `batch.spec.ts`（3 例）：批量页全链路（2026-12-06 补）。提交两段 → 轮询到跑完 →
+> - `batch.spec.ts`（4 例）：批量页全链路（2026-12-06 补）。提交两段 → 轮询到跑完 →
 >   逐条出分数与正文 → 导出 `.txt`（断言文件名形如 `批量改写-xxxxxxxx-YYYY-MM-DD.txt`
 >   且内容是拼装好的纯文本）；刷新带 `?job=` 的 URL 进度还在；
->   单条复制走的是绿色 `role="status"` 轻提示而不是红色错误条。
+>   单条复制走的是绿色 `role="status"` 轻提示而不是红色错误条；
+>   第 4 例喂 20,001 字（默认上限 20,000）→ 清单标红「超过单条 20,000 字上限」→
+>   提交按钮 `disabled` 且提示「第 1 条 20,001 字」→ 换成短文本后立刻可提交——
+>   钉住「后端按条校验、前端不能等 400 再告诉用户」。
 >   在此之前 `/batch` 在 e2e 里只有 `smoke.spec.ts` 的「页面可达」一条，
 >   提交→轮询→取结果这段用户真正走的路从未被点过。
 > - `styles.spec.ts`（2 例）：自定义风格全链路（2026-12-06 补）。`/styles` 建一个风格 →
@@ -1535,7 +1541,7 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 > - **零浏览器下载**：用 `channel: "chrome"` 复用系统/runner 预装的 Chrome，
 >   `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`，额外依赖只有 18MB JS 包。
 > - CI 里 e2e 单独起 API（`lite` 模式：SQLite + 进程内队列，无需 PG/Redis），
->   `DEAIIFY_RATE_LIMIT_PER_MIN=600`——默认 60 次/分钟会被 31 个用例打爆成 429，
+>   `DEAIIFY_RATE_LIMIT_PER_MIN=600`——默认 60 次/分钟会被 32 个用例打爆成 429，
 >   表现为「评分面板不出现」的假失败（实测 200×51 / 429×24）。
 >
 > **本段修掉的两个真实缺陷**（写 e2e 才暴露）：
@@ -1603,9 +1609,10 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 > `test_health.py` 增 `batch` 段断言与 `test_health_reports_store_mode`、
 > `test_corpus.py` 增 `test_per_file_size` 与 `test_per_language_mean`、
 > `test_weights.py` 15 例：覆盖文件生效 / 归一化 / 改文件不必重启 / 带 BOM 也能读 /
-> 缺文件·坏 JSON·未知维度·负数·非数字·Σw≤0·非对象七类拒绝 / `doctor` 两条），前端 68 个 Vitest 单测（新增
+> 缺文件·坏 JSON·未知维度·负数·非数字·Σw≤0·非对象七类拒绝 / `doctor` 两条），前端 77 个 Vitest 单测（新增
 > `lib/batch-export.test.ts` 17 例：导出条目过滤、包裹拼装、文件名净化；`lib/model-hint.test.ts` 7 例：
-> 本地模型判定与耗时提示文案；`lib/selection.test.ts` 6 例：风格/词库多选的上限与置灰判定），e2e 31 例。
+> 本地模型判定与耗时提示文案；`lib/selection.test.ts` 6 例：风格/词库多选的上限与置灰判定；
+> `lib/draft-limits.test.ts` 9 例：单条超限下标与拦截文案），e2e 32 例。
 >
 > 同轮修掉第二个静默 bug：`PATCH /styles/{id}` 与 `PATCH /lexicons/{id}` 都把请求体按
 > `if v is not None` 过滤，于是**显式传 `null` 想清空描述会被当成"没传"**——前端把描述删空后

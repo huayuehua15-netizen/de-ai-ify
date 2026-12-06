@@ -24,10 +24,10 @@
 | 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **197 passed, 1 skipped**（133s；198 收集） |
 | 后端静态 | `uv run --project apps/api ruff check apps/api` | All checks passed |
 | 后端格式 | `uv run --project apps/api ruff format --check apps/api` | 75 files already formatted |
-| 前端单测 | `pnpm --filter web test` | **68 passed（9 files）** |
+| 前端单测 | `pnpm --filter web test` | **77 passed（10 files）** |
 | 前端类型 | `pnpm --filter web exec tsc --noEmit` | 退出 0 |
 | 前端 lint | `pnpm --filter web lint` | 退出 0 |
-| e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **31 passed（31）**（59s，需先按 §3.2 起三件套） |
+| e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **32 passed（32）**（1.5m，需先按 §3.2 起三件套） |
 | 编码 | `$env:PYTHONIOENCODING="utf-8"; python .github/scripts/check_encoding.py` | 全部合法 UTF-8 |
 
 > 后端测试为什么不用 `uv run ... pytest`：本机应用控制策略会拦 `pytest.exe`（`os error 4551`），详见 §3.1。
@@ -46,7 +46,7 @@ test_health               6   test_api_rewrite_respx    4   test_cli_serve      
 test_config               3
 ```
 
-e2e：`apps/web/e2e/` 下 —— `smoke.spec.ts` 11（含 5 个页面可达，**由 `for` 循环生成**）/ `editor` 6 / `rewrite` 4 / `privacy` 3 / `lexicon` 2 / `batch` 3 / `styles` 2。
+e2e：`apps/web/e2e/` 下 —— `smoke.spec.ts` 11（含 5 个页面可达，**由 `for` 循环生成**）/ `editor` 6 / `batch` 4 / `rewrite` 4 / `privacy` 3 / `lexicon` 2 / `styles` 2。
 
 > `npx playwright test --list` 才是权威计数。用 `grep '^\s*test('` 会漏掉循环生成的 5 条，只数到 21。
 
@@ -287,6 +287,21 @@ export function atCapBlocking(prev: string[], id: string, cap: number): boolean;
 **教训**：`max_length` 这类契约上限只要前端有对应控件，就必须在同一次改动里同步——
 否则它只是把用户操作存到提交时才报错。
 
+### 2.15 批量页只显示总字数，不知道单条上限（已修）
+
+后端是**按条**校验的（`apps/api/src/deaiify/api/routers/batch.py:78-84`）：任意一条
+`len(item.text) > settings.max_text_chars` 就 `raise ApiError("invalid_text", f"第 {idx + 1} 条超过 … 字上限")`，
+**整批 400**。而 `/batch` 页只有总字数（`totalChars = drafts.reduce(...)`），上限
+`limits.max_text_chars` 从 `/health` 拿——工作台读了（`workspace.tsx` 里 `fetchHealth()` 那个 effect），
+批量页没读。用户粘一篇长文点提交，只得到一句「第 3 条超了」，还得自己回去数到第 3 条。
+
+修法：新增 `apps/web/lib/draft-limits.ts`（`oversizedIndexes(drafts, max)` / `oversizeWarning(drafts, max)`，
+纯函数，`max <= 0` 或 `NaN` 视为不设限），批量页读 `/health` 拿真实上限、待处理清单逐条标红并写明
+「超过单条 20,000 字上限」、提交按钮置灰且旁边给出「第 1 条 20,001 字」的定位；
+单测 9 例，`batch.spec.ts` 第 4 例喂 20,001 字钉住整条链路（标红 → 置灰 → 换短文本恢复可提交）。
+
+教训：**「后端按条校验」和「前端只显示汇总」是一对固定坏搭档**——汇总数字让人以为还有余量。
+
 ---
 
 ## 3. 环境坑（Windows / 本机特有，重新踩一遍要半小时）
@@ -414,6 +429,8 @@ node node_modules/@playwright/test/cli.js test
 ## 6. 本轮提交清单（未 push）
 
 ```
+7e996d5  feat(batch): 批量页按条拦超字数上限的条目
+5101899  docs: 记录多选上限与测试基线（68）
 3dfdfea  feat(web): 风格与词库多选补上后端已有的上限
 0b12a43  chore(web): 删掉 create-next-app 留下的 5 个未引用 SVG
 5b73be9  docs: §7.4 错误码表补 terms_limit，并写明状态码从哪来
@@ -461,7 +478,7 @@ feb1ee6  docs: 按 2026-12-02 的实际代码校准文档
 f921c44  feat(styles): 支持自定义改写风格（CRUD + 管理页 + CLI/批量）   ← 上一轮起点
 ```
 
-共 45 个提交（`git rev-list --count origin/main..HEAD` = 45，含上面的起点
+共 46 个提交（`git rev-list --count origin/main..HEAD` = 46，含上面的起点
 `f921c44`）。其中 `7ebff2c` 是主体：39 个文件，+1789/−112；`feb1ee6` 是文档校准，+279/−54。
 
 **提交信息怎么写**：本机 PowerShell 的 heredoc（`@"..."@`）在这里会报

@@ -61,6 +61,7 @@
 
 ### 修复
 
+- **批量页会逐条拦超字数上限的条目**：后端按条校验、只要一条超就整批 400（`routers/batch.py` 报「第 N 条超过 X 字上限」），而 `/batch` 页原来只显示总字数（上限来自 `/health` 的 `limits.max_text_chars`，工作台读了、批量页没读），用户得自己数到第几条。新增 `apps/web/lib/draft-limits.ts`（`oversizedIndexes` / `oversizeWarning`，9 例单测），列表标红、提交按钮置灰、提示写明是第几条
 - **`jieba` 这个 19 MB 的死依赖移除了**：它从 v0.1 起就写在 `pyproject.toml` 里，
   却**全项目零 import**——`engine/segment.py` 的 `count_words()` 从第一天就明确
   「不走分词以保证 100ms 性能预算」。代价是 `uv sync` 每次都要拉一份 19 MB sdist
@@ -106,8 +107,8 @@
 ### 文档
 - 重做中英文 README：卖点、真实截图、架构图、测试数据、设计取舍与已知限制
 - 新增改写 Diff 截图、静态架构图与社交预览图（`docs/assets/`）
-- 批量页全链路 e2e（`apps/web/e2e/batch.spec.ts`，3 例）：提交 → 轮询跑完 → 逐条分数与正文 → 导出 `.txt` → 刷新带 `?job=` 的 URL 进度还在 → 单条复制走轻提示。此前 `/batch` 在 e2e 里只有「页面可达」一条，用户真正走的那段路从没被点过
-- 测试计数校准（以实测为准）：后端 197 passed / 1 skipped，前端 68 个 Vitest，e2e 31 例
+- 批量页全链路 e2e（`apps/web/e2e/batch.spec.ts`，4 例）：提交 → 轮询跑完 → 逐条分数与正文 → 导出 `.txt` → 刷新带 `?job=` 的 URL 进度还在 → 单条复制走轻提示 → 单条超字数上限时列表标红并拦住提交。此前 `/batch` 在 e2e 里只有「页面可达」一条，用户真正走的那段路从没被点过
+- 测试计数校准（以实测为准）：后端 197 passed / 1 skipped，前端 77 个 Vitest，e2e 32 例
   （`npx playwright test --list` 为准；`smoke.spec.ts` 里 5 个页面可达用例由 `for` 循环生成）
 
 ## [0.2.0] - 2026-11-23
