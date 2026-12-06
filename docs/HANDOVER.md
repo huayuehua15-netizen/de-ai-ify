@@ -235,7 +235,7 @@ node node_modules/@playwright/test/cli.js test
 ## 6. 本轮提交清单（未 push）
 
 ```
-f2b0f1e  docs: 记录 Web 端鉴权头注入与测试基线（38）
+ee76508  docs: 记录 Web 端鉴权头注入与测试基线（38）
 8b3b0f7  feat(web): 让 Web 端在开启 DEAIIFY_API_KEY 后还能用
 c317a68  docs: 记录单条删除历史与测试基线（180 / 35 / 26）
 3be9d36  feat(history): 补上「单条删除」这条从 v0.1 就承诺的契约
