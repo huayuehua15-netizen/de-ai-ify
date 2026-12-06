@@ -39,7 +39,8 @@
     "typecheck": "pnpm --filter web exec tsc --noEmit",
     "test": "uv run --project apps/api pytest && pnpm test:web",
     "test:web": "pnpm --filter web test",
-    "check:env": "node scripts/check-env.mjs"
+    "check:env": "node scripts/check-env.mjs",
+    "bench:api": "node scripts/bench-analyze.mjs"
   },
   "devDependencies": {
     "concurrently": "^10.0.6"

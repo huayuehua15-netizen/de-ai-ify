@@ -116,6 +116,7 @@ pnpm check:env    # 环境自检
 pnpm lint         # ruff + eslint
 pnpm test         # pytest + vitest
 pnpm build        # next build
+pnpm bench:api    # 1 万字 analyze 性能基准（预算 100ms）
 uv run --project apps/api deaiify doctor   # 存储连通性 + 引擎版本
 ```
 
@@ -191,7 +192,7 @@ apps/api       FastAPI + SQLAlchemy 2 — REST API / 评分引擎 / CLI
 docker/        Dockerfile.api / Dockerfile.web — 多阶段构建，非 root 运行
 corpus/        金标准语料 — AI ≥65 / 人写 ≤35 回归门槛
 docs/          开发文档与界面截图
-scripts/       check-env.mjs — 环境自检（pnpm check:env）
+scripts/       check-env.mjs — 环境自检（pnpm check:env）；bench-analyze.mjs — 性能基准（pnpm bench:api）
 deaiify.toml.example  项目级配置模板（复制为 deaiify.toml 生效，默认不入库）
 ```
 

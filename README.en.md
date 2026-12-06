@@ -111,6 +111,7 @@ pnpm check:env
 pnpm lint
 pnpm test
 pnpm build
+pnpm bench:api    # analyze benchmark on 10k chars (100ms budget)
 uv run --project apps/api deaiify doctor
 ```
 
@@ -187,7 +188,7 @@ apps/api       FastAPI + SQLAlchemy 2, REST API, scoring engine and CLI
 docker/        Dockerfile.api / Dockerfile.web, multi-stage, non-root
 corpus/        Gold corpus for AI ≥65 / human ≤35 regression
 docs/          Design document and screenshots
-scripts/       check-env.mjs — environment self-check (pnpm check:env)
+scripts/       check-env.mjs — environment self-check (pnpm check:env); bench-analyze.mjs — benchmark (pnpm bench:api)
 deaiify.toml.example  Project-level config template (copy to deaiify.toml; git-ignored)
 ```
 

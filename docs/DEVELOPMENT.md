@@ -466,7 +466,7 @@ class Finding(BaseModel):
 
 | 指标 | 目标 |
 |---|---|
-| 1 万字中文 `analyze` | < **100 ms**；本机实测 **30.6 ms**（2026-10-15，去 jieba 热路径后） |
+| 1 万字中文 `analyze` | < **100 ms**；`pnpm bench:api`（`scripts/bench-analyze.mjs`，7 次取中位数）本机实测 **14.7 ms**（2026-12-06，去 jieba 热路径后） |
 | 内存 | 单次分析 < 50 MB 增量 |
 | 长度上限 | 默认 `MAX_TEXT_CHARS = 20000`，超出截断并提示（可配置） |
 | 正确性 | corpus 回归：AI 草稿均分 ≥ 65、人写文本均分 ≤ 35（见 §13） |
@@ -801,12 +801,15 @@ de-ai-ify/
 ├─ corpus/                     # 金标准语料（AI 草稿 + 人写文本，各 ≥ 50 条）
 ├─ docker/                     # Dockerfile.api / Dockerfile.web
 ├─ docker-compose.yml
-├─ scripts/                    # check-env.mjs（pnpm check:env 调用）
+├─ scripts/                    # check-env.mjs（pnpm check:env）、bench-analyze.mjs（pnpm bench:api）
 ├─ deaiify.toml.example        # 项目级配置模板（复制到 cwd 生效）
 ├─ docs/                       # 本文件及子文档
-│  └─ DEVELOPMENT.md
+│  ├─ DEVELOPMENT.md
+│  └─ HANDOVER.md              # 进度交接：门禁基线、环境坑、未决项
 ├─ .github/
 │  ├─ workflows/ci.yml
+│  ├─ workflows/docker.yml
+│  ├─ dependabot.yml           # npm + pip + github-actions，每月分组 PR
 │  ├─ scripts/                  # check_encoding.py / annotate.sh / fake_upstream.py
 │  ├─ ISSUE_TEMPLATE/
 │  └─ pull_request_template.md
@@ -1041,7 +1044,7 @@ DEAIIFY_REWRITE_TIMEOUT_S=120
 | API 契约 | httpx TestClient | 全端点 schema、错误码、鉴权开关 |
 | 前端单测 | Vitest | sse 解析器、diff 渲染、overlay 对齐纯函数 |
 | E2E 冒烟 | Playwright | 首屏评分与八维、命中联动、overlay 六项排版对齐与滚动同步、万字输入延迟、改写全链路（假上游）、**隐私模式下落库无原文** |
-| 性能 | benchmark 脚本 | 1 万字 analyze < 100ms（CI 记录趋势，不做硬门禁） |
+| 性能 | `scripts/bench-analyze.mjs`（`pnpm bench:api`） | 1 万字 analyze < 100ms（本机手工跑，**不进 CI**——runner 抖动会让它时红时绿；加 `--strict` 才在超预算时 exit 1） |
 
 ### 13.2 静态质量
 
@@ -1077,7 +1080,7 @@ jobs:
 - 矩阵仅 ubuntu（跨平台由贡献者本地跑，文档标注 Windows 命令）；
 - **发布**：打 `vX.Y.Z` tag → GitHub Release + `CHANGELOG.md` 条目 + GHCR 镜像 `latest`；
 - 版本策略：SemVer；`engine_version` 独立维护（规则变更才算 engine 破坏性变更）；
-- Dependabot：`npm` + `pip` 每月一次。
+- Dependabot：`.github/dependabot.yml`，`npm`（根目录，覆盖 pnpm workspace）+ `pip`（`apps/api`）+ `github-actions`，每月一次；更新以分组 PR 提交（`chore(deps)`），一律走 CI 五 job，不自动合并。
 - **e2e 为什么不单起一个 job**：它需要的 `pnpm install` + `next build` 已经在 `web`
   job 里做过了，单起要重付一遍（约 2 分钟）；串在 `web` 末尾只多 40 秒。
   但 api / web / 假上游三个进程要用 `nohup … &` 后台起，并用 curl 轮询到就绪再跑测试
