@@ -21,10 +21,10 @@
 
 | 门 | 命令 | 结果 |
 |---|---|---|
-| 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **179 passed, 1 skipped**（116s；180 收集） |
+| 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **180 passed, 1 skipped**（95s；181 收集） |
 | 后端静态 | `uv run --project apps/api ruff check apps/api` | All checks passed |
 | 后端格式 | `uv run --project apps/api ruff format --check apps/api` | 75 files already formatted |
-| 前端单测 | `pnpm --filter web test` | **34 passed（5 files）** |
+| 前端单测 | `pnpm --filter web test` | **35 passed（5 files）** |
 | 前端类型 | `pnpm --filter web exec tsc --noEmit` | 退出 0 |
 | 前端 lint | `pnpm --filter web lint` | 退出 0 |
 | e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **26 passed（26）**（51s，需先按 §3.2 起三件套） |

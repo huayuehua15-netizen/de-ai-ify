@@ -7,6 +7,10 @@
 
 ### 新增
 
+- 单条删除历史：`DELETE /api/v1/history/{id}` + `/history` 页每行的「删除」按钮。
+  docs §4.3 从 v0.1 就承诺「支持一键清除全部与单条删除」，但实现里只有一键清除——
+  用户看到某一条不想留，只能把全部记录一起删掉。单条删除同样补 `VACUUM`，
+  「我删了那条」在 SQLite 文件层面也成立
 - 自定义改写风格：`rewrite_styles` 表 + `POST/PATCH/DELETE /styles`；内置 5 种保持只读（代码内定义）
 - Web 新增 `/styles` 风格管理页，自定义风格保存后立即出现在工作台风格选择器
 - 改写 / 批量 / CLI 均可按 id 使用自定义风格；`/styles` 在 DB 故障时降级为只返回内置风格
@@ -61,7 +65,7 @@
 ### 文档
 - 重做中英文 README：卖点、真实截图、架构图、测试数据、设计取舍与已知限制
 - 新增改写 Diff 截图、静态架构图与社交预览图（`docs/assets/`）
-- 测试计数校准（以实测为准）：后端 179 passed / 1 skipped，前端 34 个 Vitest，e2e 26 例
+- 测试计数校准（以实测为准）：后端 180 passed / 1 skipped，前端 35 个 Vitest，e2e 26 例
   （`npx playwright test --list` 为准；`smoke.spec.ts` 里 5 个页面可达用例由 `for` 循环生成）
 
 ## [0.2.0] - 2026-11-23

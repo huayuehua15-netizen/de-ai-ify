@@ -3,7 +3,7 @@
 > **文档版本** v0.6 · **最后更新** 2026-12-01（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
 > **一句话**：一个可完全自托管的开源工具，用于检测并去除 AI 生成文本的"AI 味"，让 AI 辅助写作更自然、更具体、更像人写的。
 > **修订**
-> - **v0.6（2026-12-01）**：补齐 §11 承诺但未实现的 CLI 契约——`deaiify.toml` 配置层（优先级 env > .env > TOML > 默认值，敏感项不读配置文件）、`lex add` / `lex import`、`serve --api-docs`（文档页默认关闭）；修 `_term_row` 丢弃 `layer` 字段的 bug（自定义词条曾全部退化为 `cliches` 层）。同步 §9 仓库结构、§15 测试计数（后端 179、前端 34、e2e 26）与 §11 命令表。同时兑现两处「文档有、代码无」的承诺：`purge_expired` 接进启动钩子并按 `DEAIIFY_HISTORY_PURGE_INTERVAL_S` 周期执行；`DELETE /history` 在 SQLite 下补 `VACUUM`（§8.2）。`/health` 增加 `batch` 段暴露进程内结果缓存占用；`/lexicon` 页补词库改名/描述/语言编辑（原先后端有 `PATCH` 而前端无入口）。另修 `PATCH /styles` 与 `PATCH /lexicons` 无法清空可选文本字段的静默 bug（显式 `null` 曾被当成"没传"）。最后补上第三处「文档有、代码无」：`/health` 暴露 `store_mode`，工作台在 `optin` 下给出「保存这次原文」勾选——此前 Web 端从未传 `store`，`optin` 模式在 UI 上等于没开（§4.3、§10.1）。
+> - **v0.6（2026-12-01）**：补齐 §11 承诺但未实现的 CLI 契约——`deaiify.toml` 配置层（优先级 env > .env > TOML > 默认值，敏感项不读配置文件）、`lex add` / `lex import`、`serve --api-docs`（文档页默认关闭）；修 `_term_row` 丢弃 `layer` 字段的 bug（自定义词条曾全部退化为 `cliches` 层）。同步 §9 仓库结构、§15 测试计数（后端 180、前端 34、e2e 26）与 §11 命令表。同时兑现两处「文档有、代码无」的承诺：`purge_expired` 接进启动钩子并按 `DEAIIFY_HISTORY_PURGE_INTERVAL_S` 周期执行；`DELETE /history` 在 SQLite 下补 `VACUUM`（§8.2）。`/health` 增加 `batch` 段暴露进程内结果缓存占用；`/lexicon` 页补词库改名/描述/语言编辑（原先后端有 `PATCH` 而前端无入口）。另修 `PATCH /styles` 与 `PATCH /lexicons` 无法清空可选文本字段的静默 bug（显式 `null` 曾被当成"没传"）。最后补上第三处「文档有、代码无」：`/health` 暴露 `store_mode`，工作台在 `optin` 下给出「保存这次原文」勾选——此前 Web 端从未传 `store`，`optin` 模式在 UI 上等于没开（§4.3、§10.1）。
 > - **v0.5（2026-11-24）**：自定义改写风格落地——`rewrite_styles` 表 + `/styles` CRUD + Web `/styles` 页；内置 5 种保持只读（代码内定义）。改写/批量/CLI 均可按 id 使用自定义风格（§6.1、§7.1、§8.1、§10.1）。
 > - **v0.4（2026-11-23）**：按代码实现修正存储/限流/前端类型的描述——Redis 当前只参与健康检查，限流与批量队列都在进程内（§3.2、§3.3、§4.1、§7.5、§12.3、§16 R7）；`packages/api-types` 代码生成未落地，前端类型为手写（§7.1）。补 v0.2.0 发布状态。
 > - **v0.3（2026-11-23）**：把 §15 全部实现注记同步到最新——M2 接入商汤日日新 Token Plan 并补齐真实改写实测（§15 M2）；M3 e2e 扩到四个 spec、假上游与隐私落库检查接进 CI（§13、§14.3、§15 M3）；M4 批量真机端到端实测、措辞改为"10 段文本"（§15 M4）；M5 CI/Docker 全绿实测记录（§15 M5）。并修正若干文档与实现不一致处：内置风格为 5 种（`custom` 未实现）、供应商预设 10 个（含商汤日日新）、`.pre-commit-config.yaml` 的实际内容（ruff + UTF-8 编码自检 + Conventional Commits，无 prettier）。
@@ -582,6 +582,7 @@ class ModelProvider(Protocol):
 | PUT | `/lexicons/builtin/disabled` | 批量停用/恢复内置词条（幂等） | — |
 | GET | `/history` | 改写历史（never 模式 stored_text 恒 null） | — |
 | DELETE | `/history` | 一键清除历史（docs §8.2） | — |
+| DELETE | `/history/{id}` | 删除单条历史（§4.3 承诺的「单条删除」；不存在返回 404 `not_found`） | — |
 | GET | `/providers/presets` | 供应商预设（10 个：OpenAI/Anthropic/DeepSeek/智谱/Kimi/MiniMax/百炼/商汤日日新 Token Plan/Ollama/自定义） | — |
 | GET/POST | `/providers` | 已配置供应商 / 添加（key 加密存储，响应只给掩码） | — |
 | GET/PATCH/DELETE | `/providers/{id}` | 单个读写（PATCH 传空 key = 清除） | — |
@@ -744,6 +745,8 @@ api_keys(id TEXT PK, name TEXT, key_hash TEXT, prefix TEXT, scopes TEXT,
 
 - "一键清除"：`DELETE /api/v1/history` 清空 `stored_text` 与历史行；SQLite（lite 模式）下额外执行一次
   `VACUUM` 回收空闲页，避免被删原文残留在文件里（PG 侧由 autovacuum 负责）；
+- "单条删除"：`DELETE /api/v1/history/{id}` 只删指定行（同样补 `VACUUM`），`/history` 页每行有删除按钮——
+  §4.3 早早承诺了「单条删除」，但直到 2026-12-06 都只有一键清除；
 - 过期清理：`DEAIIFY_HISTORY_TTL_DAYS` 只对 optin 模式生效（never 模式不写 `expires_at`）。
   进程启动时清一次，长跑进程按 `DEAIIFY_HISTORY_PURGE_INTERVAL_S`（默认 3600 秒）周期清理；
   设为 `0` 表示只在启动时清一次；
@@ -825,7 +828,7 @@ de-ai-ify/
 | `/lexicon` | 词库管理 | 内置词库只读浏览/停用；自定义词库 CRUD（含改名/描述/语言）、CSV 导入导出 |
 | `/styles` | 风格管理 | 内置 5 种只读展示；自定义风格 CRUD（名称/描述/prompt），保存即出现在工作台 |
 | `/settings` | 设置 | provider 与 key（存后端 `provider_configs`/env，UI 只测连通）、默认供应商。**隐私开关不在 UI**：`DEAIIFY_STORE` 是部署级环境变量（改了要重启），UI 只能读 `/health` 的 `store_mode` 并在工作台给出「保存这次原文」的单次勾选 |
-| `/history` | 历史 | `store=never` 时显示空态说明，而非报错 |
+| `/history` | 历史 | `store=never` 时显示空态说明，而非报错；optin 下每行可单独删除（`DELETE /history/{id}`） |
 
 工作台与 `/batch` 顶部的「词库」chip 就是 `lexicon_ids` 的入口：不选就只用内置词库；
 内置停用清单（`/lexicon` 页的开关）是全局的，不需要也不应该在这里按次勾选。
@@ -1330,12 +1333,12 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 > 导致**所有**自定义词条（API 与 CLI 两条写入路径）都退化成 `cliches` 层——
 > 归错检测器、命中数与分数都跟着偏。
 >
-> 测试基线更新：后端 **179 passed / 1 skipped**（新增 `test_config_toml.py` 9 例、`test_cli_serve.py` 4 例、
+> 测试基线更新：后端 **180 passed / 1 skipped**（新增 `test_config_toml.py` 9 例、`test_cli_serve.py` 4 例、
 > `test_cli_lex.py` 10 例、`test_api_analyze.py` 增 `test_openapi_closed_by_default`、
 > `test_api_styles.py` 增 `test_patch_can_clear_description`、
 > `test_api_lexicons.py` 增 `test_patch_clears_description_with_explicit_null` 与 `test_patch_lang_and_description`、
 > `test_privacy_history.py` 增 `test_clear_history_vacuums_sqlite` 与 `test_startup_purges_expired_history`、
-> `test_health.py` 增 `batch` 段断言与 `test_health_reports_store_mode`），前端 34 个 Vitest 单测，e2e 26 例。
+> `test_health.py` 增 `batch` 段断言与 `test_health_reports_store_mode`），前端 35 个 Vitest 单测，e2e 26 例。
 >
 > 同轮修掉第二个静默 bug：`PATCH /styles/{id}` 与 `PATCH /lexicons/{id}` 都把请求体按
 > `if v is not None` 过滤，于是**显式传 `null` 想清空描述会被当成"没传"**——前端把描述删空后
