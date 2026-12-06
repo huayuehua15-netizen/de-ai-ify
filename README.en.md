@@ -197,6 +197,10 @@ Issues and PRs are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md),
 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [SECURITY.md](SECURITY.md) first.
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
+Developers should also read [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (the authoritative
+spec) and [docs/HANDOVER.md](docs/HANDOVER.md) (current state, quality gates, environment
+pitfalls and open decisions — start here).
+
 ## License
 
 [MIT](LICENSE)
