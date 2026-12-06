@@ -342,17 +342,28 @@ opt-in（部署侧设 `DEAIIFY_STORE=optin`，用户再在工作台勾选「保�
 
 ```python
 def analyze(text: str, *, lang: str = "auto",
-            custom_lexicon: Lexicon | None = None) -> AnalysisResult: ...
+            extra_terms: list[Term] | None = None,
+            disabled: set[str] | None = None) -> AnalysisResult: ...
 
 class AnalysisResult(BaseModel):
     score: int                 # 0–100，AI 味浓度，越高越"AI"
     band: Literal["natural", "mild", "obvious", "heavy"]   # 0-24 / 25-49 / 50-74 / 75-100
+    band_label: str            # 自然 / 轻微 / 明显 / 强 AI 味（供 UI 直接用）
     dimensions: list[DimensionScore]   # 8 维，见 5.3，每维含 score/explanation
     findings: list[Finding]            # 高亮证据，见 5.5
     stats: TextStats                   # 字数、句数、句长均值/标准差/CV、词数等
     lang: str
     engine_version: str                # 规则变更需升版本，便于回归对比
+    text_register: str                 # 文体 id（§5.4.1），未识别为 unknown
+    text_register_label: str           # 文体中文名，供 UI 展示
+    text_register_confidence: float    # 0–1
 ```
+
+> **实现注记（2026-12-06）**：入参早期写的是 `custom_lexicon: Lexicon | None`，实际是
+> `extra_terms` / `disabled` 两个参数——引擎只认 `Term` 列表与停用集合，不认数据库模型，
+> 这样 `engine/` 才能保持零 I/O（词库行由 `services/lexicons.py` 的 `load_engine_terms()`
+> 转成 `Term`，停用清单同路）。返回值里 `band_label` 与三个 `text_register*` 字段此前
+> 未列出，实际一直随响应返回（`apps/web/components/score-panel.tsx` 直接读 `text_register`）。
 
 ### 5.2 分句与分词
 
