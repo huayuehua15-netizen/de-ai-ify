@@ -13,7 +13,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import Link from "next/link";
 
-import { clearHistory, fetchHistory } from "@/lib/api";
+import { clearHistory, deleteHistoryItem, fetchHistory } from "@/lib/api";
 import type { HistoryItem } from "@/lib/types";
 
 const BTN_GHOST =
@@ -55,6 +55,20 @@ export function HistoryPage() {
     setBusy(true);
     try {
       const res = await clearHistory();
+      setCleared(res.deleted);
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteOne = async (id: string) => {
+    if (!confirm("删除这条历史记录？此操作不可撤销。")) return;
+    setBusy(true);
+    try {
+      const res = await deleteHistoryItem(id);
       setCleared(res.deleted);
       await reload();
     } catch (err) {
@@ -136,6 +150,7 @@ export function HistoryPage() {
                 <th className="px-4 py-2.5 font-medium">AI 味变化</th>
                 <th className="px-4 py-2.5 font-medium">字数</th>
                 <th className="px-4 py-2.5 font-medium">原文</th>
+                <th className="px-4 py-2.5 font-medium">操作</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -181,6 +196,17 @@ export function HistoryPage() {
                     ) : (
                       <span className="text-zinc-400">未保存</span>
                     )}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleDeleteOne(it.id)}
+                      title="只删这一条"
+                      className="rounded-md px-2 py-1 text-xs text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-40 dark:text-rose-400 dark:hover:bg-rose-950"
+                    >
+                      删除
+                    </button>
                   </td>
                 </tr>
               ))}

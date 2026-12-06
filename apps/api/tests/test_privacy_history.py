@@ -241,6 +241,41 @@ def test_clear_history_endpoint(rewrite_env: TestClient) -> None:
     assert run_async(query_all(RewriteHistory)) == []
 
 
+def test_delete_one_history(db_client) -> None:
+    """单条删除（docs §4.3 承诺）：删掉指定行、其余不动、不存在返回 404。"""
+    from deaiify.services.history import record
+
+    ids = []
+
+    async def _seed() -> None:
+        async with _session() as session:
+            for i in range(2):
+                row = await record(
+                    session,
+                    text=f"原文{i}",
+                    lang="zh",
+                    style="natural",
+                    model="m",
+                    score_before=50,
+                    score_after=20,
+                    store_text=False,
+                )
+                ids.append(row.id)
+
+    run_async(_seed())
+
+    resp = db_client.delete(f"/api/v1/history/{ids[0]}")
+    assert resp.status_code == 200
+    assert resp.json()["deleted"] == 1
+
+    remaining = db_client.get("/api/v1/history").json()
+    assert [r["id"] for r in remaining] == [ids[1]]
+
+    # 再删同一 id：已经没了 → 404，且不谎报删除数
+    assert db_client.delete(f"/api/v1/history/{ids[0]}").status_code == 404
+    assert len(run_async(query_all(RewriteHistory))) == 1
+
+
 def test_history_ttl_expiry(monkeypatch: pytest.MonkeyPatch, db_client) -> None:
     """history_ttl_days → expires_at 有值；purge_expired 能清。"""
     import httpx2 as hx2

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { analyze, createBatch } from "./api";
+import { analyze, createBatch, deleteHistoryItem } from "./api";
 
 /**
  * 只测「请求体怎么拼」这一层——`lib/api.ts` 的其余逻辑要么是 fetch 包装，
@@ -75,5 +75,13 @@ describe("createBatch 的请求体", () => {
   it("不传时由调用方决定，这里不强塞空数组", async () => {
     await createBatch(base);
     expect(captured[0].body).not.toHaveProperty("lexicon_ids");
+  });
+});
+
+describe("deleteHistoryItem", () => {
+  it("把 id 拼进路径并转义", async () => {
+    stubFetch({ deleted: 1, store_mode: "optin" });
+    await deleteHistoryItem("a b/c");
+    expect(captured[0].url).toBe("/api/v1/history/a%20b%2Fc");
   });
 });

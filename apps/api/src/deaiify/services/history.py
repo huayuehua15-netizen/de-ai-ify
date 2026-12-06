@@ -83,6 +83,20 @@ async def clear_history(session: AsyncSession) -> int:
     return deleted
 
 
+async def delete_one(session: AsyncSession, history_id: str) -> bool:
+    """单条删除（§4.3 承诺的「单条删除」）。返回是否真的删掉了。
+
+    与一键清除同样补 VACUUM：只删一条时残留的是那一行的页，
+    「我已经删了那条」在文件层面也得成立。
+    """
+    result = await session.execute(delete(RewriteHistory).where(RewriteHistory.id == history_id))
+    await session.commit()
+    deleted = result.rowcount or 0
+    if deleted:
+        await _vacuum_sqlite(session)
+    return deleted > 0
+
+
 async def _vacuum_sqlite(session: AsyncSession) -> None:
     """SQLite 下用独立 AUTOCOMMIT 连接 VACUUM（事务内 VACUUM 会报错）。
 

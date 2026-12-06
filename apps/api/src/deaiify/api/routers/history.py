@@ -1,13 +1,15 @@
 """历史端点（docs §8.2）：
 
-GET    /history   最近改写历史（never 模式 stored_text 恒 null）
-DELETE /history   一键清除全部历史行
+GET    /history           最近改写历史（never 模式 stored_text 恒 null）
+DELETE /history           一键清除全部历史行
+DELETE /history/{id}      单条删除（§4.3 承诺的「单条删除」）
 """
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from deaiify.api.errors import ApiError
 from deaiify.config import get_settings
 from deaiify.db.session import get_session
 from deaiify.services import history as svc
@@ -65,3 +67,10 @@ async def list_history(
 async def clear_history(session: AsyncSession = Depends(get_session)) -> ClearOut:
     deleted = await svc.clear_history(session)
     return ClearOut(deleted=deleted, store_mode=get_settings().store)
+
+
+@router.delete("/history/{history_id}", response_model=ClearOut, summary="删除单条历史")
+async def delete_history(history_id: str, session: AsyncSession = Depends(get_session)) -> ClearOut:
+    if not await svc.delete_one(session, history_id):
+        raise ApiError("not_found", f"历史记录 {history_id} 不存在", 404)
+    return ClearOut(deleted=1, store_mode=get_settings().store)

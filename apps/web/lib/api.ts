@@ -284,6 +284,11 @@ export function clearHistory(): Promise<ClearResult> {
   return request<ClearResult>("/api/v1/history", { method: "DELETE" });
 }
 
+/** 删除单条历史（docs §4.3 的「单条删除」；不存在返回 404 `not_found`） */
+export function deleteHistoryItem(id: string): Promise<ClearResult> {
+  return request<ClearResult>(`/api/v1/history/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
 /* —— 批量任务（M4，docs §6.5）—— */
 
 export function createBatch(body: {
