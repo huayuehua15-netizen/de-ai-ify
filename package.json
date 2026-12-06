@@ -43,6 +43,6 @@
     "bench:api": "node scripts/bench-analyze.mjs"
   },
   "devDependencies": {
-    "concurrently": "^10.0.6"
+    "concurrently": "^10.1.0"
   }
 }
