@@ -19,6 +19,7 @@ import Link from "next/link";
 import { ApiError, createBatch, fetchBatchJob, fetchLexicons, fetchProviderConfigs, fetchStyles } from "@/lib/api";
 import { buildBundle, bundleFileName, exportableItems, safeFileName } from "@/lib/batch-export";
 import { makeDraft, splitDrafts, type DraftItem } from "@/lib/batch-split";
+import { latencyHint } from "@/lib/model-hint";
 import type { BatchItemOut, BatchJobOut, Lexicon, ProviderConfig, StyleOut } from "@/lib/types";
 
 const BTN_GHOST =
@@ -116,6 +117,8 @@ export function BatchPage() {
 
   const enabledConfigs = useMemo(() => configs.filter((c) => c.enabled), [configs]);
   const activeConfig = enabledConfigs.find((c) => c.id === configId) ?? null;
+  /** 本地 Ollama 单段要 30–120 秒（docs §3.2），批量 50 段会很久，提前说清 */
+  const modelHint = latencyHint(activeConfig?.kind);
   /** 自定义风格 id 是 32 位 hex，展示时映射回名称 */
   const styleLabel = (id: string) => styles.find((s) => s.id === id)?.name ?? id;
 
@@ -324,6 +327,7 @@ export function BatchPage() {
               <select
                 value={configId}
                 onChange={(e) => setConfigId(e.target.value)}
+                title={modelHint ?? undefined}
                 className="rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-950"
               >
                 <option value="">默认供应商</option>
@@ -335,6 +339,14 @@ export function BatchPage() {
                 ))}
               </select>
             </label>
+            {modelHint && (
+              <p
+                role="note"
+                className="mb-1 max-w-[260px] text-[11px] leading-snug text-amber-600 dark:text-amber-400"
+              >
+                本地模型每条要 30–120 秒，整批会更久；关掉页面不影响服务端跑完。
+              </p>
+            )}
             {lexicons.length > 0 && (
               <div className="flex flex-col gap-1">
                 <span className="text-xs text-zinc-500">词库（整批共用）</span>

@@ -25,6 +25,7 @@ import {
   fetchStyles,
 } from "@/lib/api";
 import { openRewriteStream } from "@/lib/sse";
+import { latencyHint } from "@/lib/model-hint";
 import type {
   AnalysisResult,
   Finding,
@@ -183,6 +184,8 @@ export function Workspace() {
   const enabledConfigs = providerConfigs.filter((c) => c.enabled);
   const anyModelAvailable = enabledConfigs.length > 0;
   const activeConfig = enabledConfigs.find((c) => c.id === selectedConfigId) ?? null;
+  /** 本地 Ollama 跑 CPU 要 30–120 秒（docs §3.2），顶栏如实标出来，别让人以为卡死 */
+  const modelHint = latencyHint(activeConfig?.kind);
 
   /* —— 防抖评分（docs §10.2）——
      effect 只负责调度定时器；清理/请求/写状态全部在回调里做，
@@ -544,6 +547,7 @@ export function Workspace() {
                 const cfg = providerConfigs.find((c) => c.id === id);
                 setSelectedModel(cfg?.default_model ?? "");
               }}
+              title={modelHint ?? undefined}
               className="max-w-[220px] rounded-md border border-zinc-300 bg-white px-2 py-1 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300"
             >
               <option value="">模型：默认供应商</option>
@@ -559,6 +563,17 @@ export function Workspace() {
                 </option>
               )}
             </select>
+            {modelHint && (
+              <span
+                title={modelHint}
+                className="hidden items-center gap-1 rounded-full border border-amber-200 bg-amber-50/60 px-2 py-1 text-[11px] text-amber-700 sm:inline-flex dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-400"
+              >
+                <svg viewBox="0 0 16 16" className="h-3 w-3" fill="currentColor" aria-hidden>
+                  <path d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm0 2.75a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8ZM7.1 7h1.8v5.5H7.1V7Z" />
+                </svg>
+                本地模型较慢
+              </span>
+            )}
             <button
               type="button"
               onClick={() => void handleRewrite()}
