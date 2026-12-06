@@ -16,20 +16,20 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
 import type { Finding, Severity } from "@/lib/types";
 
-/** 两层必须逐项一致的排版类名 */
+/**
+ * 两层必须逐项一致的排版类名。
+ *
+ * 用宋体排版正文：这是「稿纸」而非「终端」，衬线体读长文更稳；
+ * 行高给到 1.85，中文才不挤。
+ */
 const TYPO =
-  "box-border whitespace-pre-wrap break-words p-5 font-sans text-[15px] leading-[1.7] tracking-normal";
+  "box-border whitespace-pre-wrap break-words px-5 py-4 font-serif text-[15.5px] leading-[1.85] tracking-[0.01em]";
 
+/** 高亮底色与选中描边：颜色在 globals.css，这里只挂类名 */
 const SEV_CLASS: Record<Severity, string> = {
-  high: "bg-rose-200/80 dark:bg-rose-500/30",
-  mid: "bg-amber-200/80 dark:bg-amber-400/25",
-  low: "bg-sky-200/80 dark:bg-sky-400/25",
-};
-
-const SEV_ACTIVE: Record<Severity, string> = {
-  high: "shadow-[inset_0_0_0_2px] shadow-rose-500",
-  mid: "shadow-[inset_0_0_0_2px] shadow-amber-500",
-  low: "shadow-[inset_0_0_0_2px] shadow-sky-500",
+  high: "hl-high",
+  mid: "hl-mid",
+  low: "hl-low",
 };
 
 interface Segment {
@@ -73,7 +73,6 @@ export function Editor({
   onFindingClick,
   onUseExample,
 }: EditorProps) {
-  const wrapRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -86,7 +85,7 @@ export function Editor({
     const ov = overlayRef.current;
     if (!ta || !ov) return;
     const scrollbar = ta.offsetWidth - ta.clientWidth;
-    ov.style.paddingRight = `${20 + scrollbar}px`; // 基准 p-5 = 20px
+    ov.style.paddingRight = `${20 + scrollbar}px`; // 基准 px-5 = 20px
   }, []);
 
   useLayoutEffect(() => {
@@ -128,9 +127,7 @@ export function Editor({
     if (!Number.isFinite(start) || !Number.isFinite(end)) return;
     ta.focus({ preventScroll: true });
     ta.setSelectionRange(start, end);
-    const mark = ov.querySelector<HTMLElement>(
-      `[data-offset="${start}"]`,
-    );
+    const mark = ov.querySelector<HTMLElement>(`[data-offset="${start}"]`);
     if (mark) {
       const top = mark.offsetTop - ta.clientHeight / 2;
       ta.scrollTop = Math.max(0, top);
@@ -145,63 +142,61 @@ export function Editor({
   }, []);
 
   return (
-    <div
-      ref={wrapRef}
-      className="group relative h-full overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors focus-within:border-zinc-400 dark:border-zinc-800 dark:bg-zinc-950 dark:shadow-none dark:focus-within:border-zinc-600"
-    >
-      {/* 镜像层：只画高亮底色，文字透明由下层 textarea 盖住 */}
-      <div
-        ref={overlayRef}
-        aria-hidden
-        data-testid="editor-overlay"
-        className={`pointer-events-none absolute inset-0 overflow-hidden text-transparent ${TYPO}`}
-        style={{ paddingRight: 20 }}
-      >
-        {segments.map((seg, i) =>
-          seg.finding ? (
-            <mark
-              key={`${seg.finding.start}-${i}`}
-              data-offset={seg.finding.start}
-              data-sev={seg.finding.severity}
-              className={`rounded-[2px] text-inherit ${
-                SEV_CLASS[seg.finding.severity]
-              } ${
-                activeKey === `${seg.finding.start}:${seg.finding.end}`
-                  ? SEV_ACTIVE[seg.finding.severity]
-                  : ""
-              }`}
+    <div className="group sheet relative flex h-full flex-col overflow-hidden transition-colors focus-within:border-vermilion">
+      {/* 纸稿顶部的装订线：一条虚线，强调「这是草稿」 */}
+      <div className="rule-dashed mx-4 mt-0 shrink-0" />
+
+      <div className="relative min-h-0 flex-1">
+        {/* 镜像层：只画高亮底色，文字透明由下层 textarea 盖住 */}
+        <div
+          ref={overlayRef}
+          aria-hidden
+          data-testid="editor-overlay"
+          className={`pointer-events-none absolute inset-0 overflow-hidden text-transparent ${TYPO}`}
+          style={{ paddingRight: 20 }}
+        >
+          {segments.map((seg, i) =>
+            seg.finding ? (
+              <mark
+                key={`${seg.finding.start}-${i}`}
+                data-offset={seg.finding.start}
+                data-sev={seg.finding.severity}
+                className={`rounded-[1px] text-inherit ${SEV_CLASS[seg.finding.severity]} ${
+                  activeKey === `${seg.finding.start}:${seg.finding.end}` ? "hl-on" : ""
+                }`}
+              >
+                {seg.text}
+              </mark>
+            ) : (
+              <span key={`t-${i}`}>{seg.text}</span>
+            ),
+          )}
+        </div>
+
+        <textarea
+          ref={textareaRef}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onScroll={handleScroll}
+          onSelect={handleSelect}
+          placeholder="把 AI 草稿粘贴到这里……评分即时呈现，改写需先配置模型。"
+          spellCheck={false}
+          className={`absolute inset-0 h-full w-full resize-none border-0 bg-transparent text-ink outline-none placeholder:text-ink-faint ${TYPO}`}
+        />
+
+        {/* 空态引导：一键填入示例，降低上手门槛（不覆盖已有内容） */}
+        {!value && onUseExample && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-center pb-8">
+            <button
+              type="button"
+              onClick={onUseExample}
+              className="pointer-events-auto btn btn-line bg-paper-raised/90 backdrop-blur"
             >
-              {seg.text}
-            </mark>
-          ) : (
-            <span key={`t-${i}`}>{seg.text}</span>
-          ),
+              用示例文本试试 →
+            </button>
+          </div>
         )}
       </div>
-
-      <textarea
-        ref={textareaRef}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onScroll={handleScroll}
-        onSelect={handleSelect}
-        placeholder="把 AI 草稿粘贴到这里……评分即时呈现，改写需先配置模型。"
-        spellCheck={false}
-        className={`absolute inset-0 h-full w-full resize-none border-0 bg-transparent text-zinc-900 outline-none placeholder:text-zinc-400 dark:text-zinc-100 dark:placeholder:text-zinc-600 ${TYPO}`}
-      />
-
-      {/* 空态引导：一键填入示例，降低上手门槛（不覆盖已有内容） */}
-      {!value && onUseExample && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-center gap-2 pb-6">
-          <button
-            type="button"
-            onClick={onUseExample}
-            className="pointer-events-auto rounded-full border border-zinc-300 bg-white/90 px-3 py-1.5 text-xs text-zinc-600 shadow-sm backdrop-blur transition-colors hover:border-zinc-400 hover:text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:text-zinc-200"
-          >
-            用示例文本试试 →
-          </button>
-        </div>
-      )}
     </div>
   );
 }

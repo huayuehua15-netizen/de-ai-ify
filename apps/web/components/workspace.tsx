@@ -2,9 +2,9 @@
 
 /**
  * 主工作区（docs §10.1、§10.2）：
- *   顶：模型 / 风格 / 隐私徽标
+ *   顶：风格 / 词库 / 隐私 / 模型 / 主操作
  *   左：编辑器（防抖 600ms → /analyze → 高亮）
- *   右：评分面板（总分环 + 八维 + findings 联动）
+ *   右：评分面板（总分 + 八维刻度 + findings 联动）
  *   底：版本 Tabs + Diff 切换 + 采纳/撤销
  */
 
@@ -44,6 +44,15 @@ const EXAMPLE_TEXT =
   "在当今社会，人工智能技术正在快速发展。首先，它提升了工作效率；" +
   "其次，它降低了运营成本；最后，它优化了用户体验。综上所述，" +
   "人工智能具有重要意义，值得我们进行深入探讨与研究。";
+
+/** 顶栏导航（顺序与 e2e 断言一致：批量 / 词库 / 风格 / 历史 / 模型设置） */
+const NAV = [
+  { href: "/batch", label: "批量" },
+  { href: "/lexicon", label: "词库" },
+  { href: "/styles", label: "风格" },
+  { href: "/history", label: "历史" },
+  { href: "/settings", label: "模型设置" },
+] as const;
 
 function emptyVersion(style: string): RewriteVersion {
   return {
@@ -350,7 +359,9 @@ export function Workspace() {
           ? `${message}（在 .env 配置 DEAIIFY_OPENAI_API_KEY / BASE_URL 后重启 API）`
           : message,
       );
-      setVersions((prev) => prev.map((v) => (v.streaming ? { ...v, streaming: false, error: message } : v)));
+      setVersions((prev) =>
+        prev.map((v) => (v.streaming ? { ...v, streaming: false, error: message } : v)),
+      );
     } finally {
       if (!ctrl.signal.aborted) setStreaming(false);
     }
@@ -379,14 +390,17 @@ export function Workspace() {
   }, [handleRewrite]);
 
   /* —— 采纳与撤销 —— */
-  const handleAdopt = useCallback((v: RewriteVersion) => {
-    setUndoStack((prev) => prev ?? text);
-    setAdoptedFrom(v.style);
-    setText(v.text);
-    setActiveStyle(v.style);
-    setDiffBase({ from: text, to: v.text });
-    setDiffOpen(true);
-  }, [text]);
+  const handleAdopt = useCallback(
+    (v: RewriteVersion) => {
+      setUndoStack((prev) => prev ?? text);
+      setAdoptedFrom(v.style);
+      setText(v.text);
+      setActiveStyle(v.style);
+      setDiffBase({ from: text, to: v.text });
+      setDiffOpen(true);
+    },
+    [text],
+  );
 
   const handleUndo = useCallback(() => {
     if (undoStack === null) return;
@@ -395,14 +409,11 @@ export function Workspace() {
     setAdoptedFrom(null);
   }, [undoStack]);
 
-  const activeVersion =
-    versions.find((v) => v.style === activeStyle) ?? versions[0] ?? null;
+  const activeVersion = versions.find((v) => v.style === activeStyle) ?? versions[0] ?? null;
   const styleName = (id: string) => styles.find((s) => s.id === id)?.name ?? id;
   const styleLabels = Object.fromEntries(styles.map((s) => [s.id, s.name]));
   const diffVersion =
-    diffBase && activeVersion && activeVersion.text && activeVersion.style
-      ? activeVersion
-      : null;
+    diffBase && activeVersion && activeVersion.text && activeVersion.style ? activeVersion : null;
 
   const toggleStyle = (id: string) => {
     // 上限 6 与 RewriteRequest.styles 的 max_length 对齐：不设限的话
@@ -415,18 +426,17 @@ export function Workspace() {
   };
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background">
-      {/* 顶栏：左=风格多选 / 右=隐私·模型·主操作 */}
-      <div className="sticky top-0 z-10 border-b border-zinc-200/80 bg-white/85 backdrop-blur-md dark:border-zinc-800/80 dark:bg-zinc-950/85">
-        <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
-          {/* 风格组 */}
-          <div className="flex items-center gap-2">
-            <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              改写风格
-            </span>
-            <div className="flex flex-wrap gap-1.5">
+    <div className="flex flex-col">
+      {/* 顶栏：左=风格/词库多选 / 右=隐私·导航·模型·主操作 */}
+      <div className="sticky top-0 z-20 border-b border-rule bg-paper/92 backdrop-blur-sm">
+        {/* 顶栏三块：风格 | 词库 | 操作组。前两块可压缩，操作组不许压。 */}
+        <div className="mx-auto flex w-full max-w-[1400px] flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2">
+          {/* 风格组：芯片可换行，但不能把整条顶栏撑爆 */}
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="label-caps shrink-0">风格</span>
+            <div className="flex flex-wrap gap-1">
               {styles.length === 0 && (
-                <span className="text-xs text-zinc-400">
+                <span className="text-[11px] text-ink-faint">
                   {stylesError ? "风格列表加载失败" : "加载中…"}
                 </span>
               )}
@@ -445,11 +455,7 @@ export function Workspace() {
                     aria-pressed={on}
                     aria-disabled={blocked || undefined}
                     onClick={() => toggleStyle(s.id)}
-                    className={`rounded-full border px-2.5 py-1 text-xs transition-all ${
-                      on
-                        ? "border-zinc-900 bg-zinc-900 font-medium text-white shadow-sm dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
-                        : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
-                    } ${blocked ? "cursor-not-allowed opacity-40" : ""}`}
+                    className="chip"
                   >
                     {s.name}
                   </button>
@@ -461,10 +467,8 @@ export function Workspace() {
           {/* 词库组：只在用户建过词库时出现（内置停用清单是全局开关，不在这选） */}
           {lexicons.length > 0 && (
             <div className="flex items-center gap-2">
-              <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                词库
-              </span>
-              <div className="flex flex-wrap gap-1.5">
+              <span className="label-caps shrink-0">词库</span>
+              <div className="flex flex-wrap gap-1">
                 {lexicons.map((lex) => {
                   const on = selectedLexicons.includes(lex.id);
                   const blocked = atCapBlocking(selectedLexicons, lex.id, MAX_LEXICONS);
@@ -479,12 +483,9 @@ export function Workspace() {
                       }
                       aria-pressed={on}
                       aria-disabled={blocked || undefined}
+                      data-tone="alt"
                       onClick={() => toggleLexicon(lex.id)}
-                      className={`rounded-full border px-2.5 py-1 text-xs transition-all ${
-                        on
-                          ? "border-sky-600 bg-sky-600 font-medium text-white shadow-sm dark:border-sky-400 dark:bg-sky-400 dark:text-sky-950"
-                          : "border-dashed border-zinc-300 bg-white text-zinc-500 hover:border-zinc-400 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-600 dark:hover:bg-zinc-800"
-                      } ${blocked ? "cursor-not-allowed opacity-40" : ""}`}
+                      className="chip"
                     >
                       {lex.name}
                     </button>
@@ -494,25 +495,27 @@ export function Workspace() {
             </div>
           )}
 
-          {/* 右侧操作组 */}
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          {/* 右侧操作组：整体 nowrap。
+              宁可整组换到第二行，也不要被内部 wrap 撕开——那样主按钮会孤零零
+              掉到中间（曾经发生过）。*/}
+          <div className="ml-auto flex shrink-0 flex-nowrap items-center gap-x-2">
             {storeMode === "optin" ? (
               <label
                 title="后端已开启 optin；勾选后本次改写的原文会写入历史，并按 DEAIIFY_HISTORY_TTL_DAYS 过期"
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50/60 px-2.5 py-1 text-[11px] text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-400"
+                className="inline-flex cursor-pointer items-center gap-1.5 border border-amber/50 px-2 py-1 text-[11px] text-amber"
               >
                 <input
                   type="checkbox"
                   checked={storeOptIn}
                   onChange={(e) => setStoreOptIn(e.target.checked)}
-                  className="h-3 w-3 accent-amber-600"
+                  className="h-3 w-3 accent-[var(--amber)]"
                 />
                 保存这次原文
               </label>
             ) : (
               <span
                 title="评分纯本地完成；原文默认不写入数据库"
-                className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/60 px-2.5 py-1 text-[11px] text-emerald-700 sm:inline-flex dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400"
+                className="hidden shrink-0 items-center gap-1 whitespace-nowrap border border-rule-strong px-2 py-1 text-[11px] text-ink-faint sm:inline-flex"
               >
                 <svg viewBox="0 0 16 16" className="h-3 w-3" fill="currentColor" aria-hidden>
                   <path d="M8 1a3.5 3.5 0 0 0-3.5 3.5V7H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1h-.5V4.5A3.5 3.5 0 0 0 8 1Zm2 6H6V4.5a2 2 0 1 1 4 0V7Z" />
@@ -520,36 +523,22 @@ export function Workspace() {
                 原文不保存
               </span>
             )}
-            <a
-              href="/batch"
-              className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-600 transition-colors hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
-            >
-              批量
-            </a>
-            <a
-              href="/lexicon"
-              className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-600 transition-colors hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
-            >
-              词库
-            </a>
-            <a
-              href="/styles"
-              className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-600 transition-colors hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
-            >
-              风格
-            </a>
-            <a
-              href="/history"
-              className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-600 transition-colors hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
-            >
-              历史
-            </a>
-            <a
-              href="/settings"
-              className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-600 transition-colors hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
-            >
-              模型设置
-            </a>
+
+            {/* 导航：方角标签，hover 时下划线转实线。
+                nowrap 下每项必须 shrink-0 + whitespace-nowrap，否则两字标签
+                会被逐字竖排（"批/量"）。*/}
+            <nav className="flex shrink-0 items-center gap-0.5">
+              {NAV.map((item) => (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  className="shrink-0 whitespace-nowrap border-b border-transparent px-1.5 py-1 text-[12px] text-ink-soft transition-colors hover:border-vermilion hover:text-ink"
+                >
+                  {item.label}
+                </a>
+              ))}
+            </nav>
+
             <select
               value={selectedConfigId ?? ""}
               onChange={(e) => {
@@ -559,7 +548,7 @@ export function Workspace() {
                 setSelectedModel(cfg?.default_model ?? "");
               }}
               title={modelHint ?? undefined}
-              className="max-w-[220px] rounded-md border border-zinc-300 bg-white px-2 py-1 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300"
+              className="field w-[150px] shrink-0 py-1 text-[11.5px]"
             >
               <option value="">模型：默认供应商</option>
               {providerConfigs.map((c) => (
@@ -574,22 +563,21 @@ export function Workspace() {
                 </option>
               )}
             </select>
+
             {modelHint && (
               <span
                 title={modelHint}
-                className="hidden items-center gap-1 rounded-full border border-amber-200 bg-amber-50/60 px-2 py-1 text-[11px] text-amber-700 sm:inline-flex dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-400"
+                className="hidden shrink-0 items-center gap-1 whitespace-nowrap border border-amber/50 px-1.5 py-1 text-[10.5px] text-amber sm:inline-flex"
               >
-                <svg viewBox="0 0 16 16" className="h-3 w-3" fill="currentColor" aria-hidden>
-                  <path d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm0 2.75a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8ZM7.1 7h1.8v5.5H7.1V7Z" />
-                </svg>
                 本地模型较慢
               </span>
             )}
+
             <button
               type="button"
               onClick={() => void handleRewrite()}
               disabled={!canRewrite}
-              className="rounded-full bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white shadow-sm transition-all hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+              className="btn btn-solid shrink-0 whitespace-nowrap"
             >
               {streaming ? "改写中…" : `一键改写（${selectedStyles.length}）`}
             </button>
@@ -599,38 +587,38 @@ export function Workspace() {
 
       {/* 未配置模型引导（评分不受影响） */}
       {!anyModelAvailable && (
-        <div className="border-b border-amber-200 bg-amber-50 px-4 py-2.5 dark:border-amber-900 dark:bg-amber-950">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-2 text-xs text-amber-800 dark:text-amber-300">
+        <div className="border-b border-rule bg-amber-wash">
+          <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-center gap-x-3 gap-y-1.5 px-5 py-2 text-[12px] text-amber">
             <span>
-              还没配置模型供应商——<strong>评分照常可用（纯本地）</strong>，改写需要先配一个。
+              还没配置模型供应商——<strong className="font-semibold">评分照常可用（纯本地）</strong>
+              ，改写需要先配一个。
             </span>
-            <a
-              href="/settings"
-              className="rounded-full bg-amber-600 px-3 py-1 font-medium text-white transition-colors hover:bg-amber-700 dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-400"
-            >
+            <a href="/settings" className="btn border border-amber bg-amber text-paper-raised">
               去配置 →
             </a>
-            {modelsError && (
-              <span className="text-amber-600/70 dark:text-amber-500/70">
-                （加载失败：{modelsError}）
-              </span>
-            )}
+            {modelsError && <span className="opacity-70">（加载失败：{modelsError}）</span>}
           </div>
         </div>
       )}
 
       {/* 主区：编辑器 + 评分面板 */}
-      <main className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 gap-5 px-4 py-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="flex h-[calc(100dvh-19rem)] min-h-[420px] flex-col gap-2.5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">
-              原文
+      <main className="mx-auto grid w-full max-w-[1400px] flex-1 grid-cols-1 gap-5 px-5 py-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="flex h-[calc(100dvh-17rem)] min-h-[420px] flex-col gap-2">
+          <div className="flex items-baseline justify-between">
+            <h2 className="flex items-baseline gap-2">
+              <span className="display text-[15px]">原文</span>
               {analysis && (
-                <span className="ml-2 text-[11px] font-normal text-zinc-400">
+                <span className="num text-[11px] text-ink-faint">
                   命中 {analysis.findings.length} 处
                 </span>
               )}
             </h2>
+            <span className="hidden items-center gap-1 text-[10.5px] text-ink-faint sm:flex">
+              <kbd className="border border-rule-strong px-1 font-mono">Ctrl</kbd>
+              <span>+</span>
+              <kbd className="border border-rule-strong px-1 font-mono">Enter</kbd>
+              <span>改写</span>
+            </span>
           </div>
           {/* 编辑器必须拿到确定高度，否则 textarea 会被内容撑高：
               滚动条跑到 body 上，overlay 的滚动条补偿与滚动同步全部失效，
@@ -650,46 +638,32 @@ export function Workspace() {
               onUseExample={() => setText(EXAMPLE_TEXT)}
             />
           </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-zinc-500">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
             <CharLimit current={text.length} max={maxChars} />
             {analyzing && (
-              <span className="flex items-center gap-1.5 text-zinc-400">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-500" />
+              <span className="flex items-center gap-1.5 text-sky">
+                <span className="breathe h-1 w-1 rounded-full bg-sky" />
                 评分中…
               </span>
             )}
-            {streamError && (
-              <span className="text-rose-600 dark:text-rose-400">改写失败：{streamError}</span>
-            )}
+            {streamError && <span className="text-rose">改写失败：{streamError}</span>}
             {adoptedFrom && undoStack !== null && (
-              <span className="flex items-center gap-2">
-                <span className="text-emerald-600 dark:text-emerald-400">
-                  已采纳「{styleName(adoptedFrom)}」
-                </span>
+              <span className="flex items-center gap-1.5">
+                <span className="text-moss">已采纳「{styleName(adoptedFrom)}」</span>
                 <button
                   type="button"
                   onClick={handleUndo}
-                  className="underline underline-offset-2 hover:text-zinc-700 dark:hover:text-zinc-300"
+                  className="border-b border-dotted border-ink-faint text-ink-soft hover:border-ink hover:text-ink"
                 >
                   撤销
                 </button>
               </span>
             )}
-            <span className="ml-auto hidden items-center gap-1 text-zinc-400 sm:flex">
-              <kbd className="rounded border border-zinc-300 px-1 font-mono text-[10px] dark:border-zinc-700">
-                Ctrl
-              </kbd>
-              +
-              <kbd className="rounded border border-zinc-300 px-1 font-mono text-[10px] dark:border-zinc-700">
-                Enter
-              </kbd>
-              改写
-            </span>
           </div>
 
           {/* 版本 Tabs + Diff 切换 */}
           {versions.length > 0 && (
-            <div className="flex flex-col gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+            <div className="flex flex-col gap-2 border-t border-rule pt-2.5">
               <VersionTabs
                 versions={versions}
                 activeStyle={activeStyle}
@@ -697,21 +671,23 @@ export function Workspace() {
                 onAdopt={handleAdopt}
                 labels={styleLabels}
               />
-              {activeVersion?.gateReason && (
-                <p className="text-xs text-zinc-500">
-                  闸门：{activeVersion.gateReason}
-                  {activeVersion.attempts > 1 && "（已自动重试 1 次）"}
-                </p>
-              )}
-              {diffVersion && (
-                <button
-                  type="button"
-                  onClick={() => setDiffOpen((v) => !v)}
-                  className="self-start text-xs text-zinc-500 underline underline-offset-2 hover:text-zinc-700 dark:hover:text-zinc-300"
-                >
-                  {diffOpen ? "收起 Diff" : "查看与原稿的 Diff"}
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                {activeVersion?.gateReason && (
+                  <p className="text-[11px] leading-relaxed text-ink-faint">
+                    闸门：{activeVersion.gateReason}
+                    {activeVersion.attempts > 1 && "（已自动重试 1 次）"}
+                  </p>
+                )}
+                {diffVersion && (
+                  <button
+                    type="button"
+                    onClick={() => setDiffOpen((v) => !v)}
+                    className="ml-auto border-b border-dotted border-ink-faint text-[11px] text-ink-soft hover:border-ink hover:text-ink"
+                  >
+                    {diffOpen ? "收起 Diff" : "查看与原稿的 Diff"}
+                  </button>
+                )}
+              </div>
               {diffOpen && diffVersion && (
                 <DiffView
                   original={diffBase?.from ?? text}
@@ -724,8 +700,8 @@ export function Workspace() {
           )}
         </div>
 
-        <aside className="lg:sticky lg:top-[64px] lg:self-start">
-          <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+        <aside className="lg:sticky lg:top-[56px] lg:self-start">
+          <div className="sheet px-4 py-4">
             <ScorePanel
               result={analysis}
               loading={analyzing}

@@ -998,7 +998,7 @@ de-ai-ify/
 | `/` | 主编辑器 | 左：编辑区；右：评分面板（总分环 + 八维条 + findings 列表）；顶：模型/风格/词库/隐私徽标（`store_mode=optin` 时该徽标变为「保存这次原文」勾选）；底：版本 Tabs + Diff 切换 |
 | `/lexicon` | 词库管理 | 内置词库只读浏览/停用；自定义词库 CRUD（含改名/描述/语言）、CSV 导入导出 |
 | `/styles` | 风格管理 | 内置 5 种只读展示；自定义风格 CRUD（名称/描述/prompt），保存即出现在工作台 |
-| `/settings` | 设置 | provider 与 key（存后端 `provider_configs`/env，UI 只测连通）、默认供应商。**隐私开关不在 UI**：`DEAIIFY_STORE` 是部署级环境变量（改了要重启），UI 只能读 `/health` 的 `store_mode` 并在工作台给出「保存这次原文」的单次勾选 |
+| `/settings` | 设置 | 供应商列表 + 添加向导：左侧列已配置项（默认标记 / 密钥状态点 / 启用状态），右侧详情与编辑；「+ 添加供应商」进预设网格（DeepSeek / 智谱 / Kimi / MiniMax / 百炼 / Ollama / 任意 OpenAI 兼容）再填 key；保存前可「测试连通性」列出可用模型（不消耗 token）。key 存后端 `provider_configs`（Fernet 加密）或 env，UI 只回显掩码。**隐私开关不在 UI**：`DEAIIFY_STORE` 是部署级环境变量（改了要重启），UI 只能读 `/health` 的 `store_mode` 并在工作台给出「保存这次原文」的单次勾选 |
 | `/history` | 历史 | `store=never` 时显示空态说明，而非报错；optin 下每行可单独删除（`DELETE /history/{id}`） |
 | `/batch` | 批量改写 | 粘贴多段（`---` 分隔行或空行分段）或多选 `.txt/.md`（≤50）；`?job=<id>` 续看进度；逐条展示状态与分数变化；**跑完可「复制全部 / 导出 .txt」，每行也可单独复制 / 下载**（有正文的条目才算数）；单条超过 `limits.max_text_chars` 时清单标红、提交按钮置灰（后端按条校验，一条超就整批 400） |
 
@@ -1008,6 +1008,39 @@ de-ai-ify/
 > **实现注记（2026-12-06）**：上表原先漏了 `/batch`——它是第 6 个页面（`apps/web/app/batch/page.tsx`），
 > M4 就交付了，只是没进这张表。同时补上导出能力：`JobPanel` 原来只有「展开全文 / 收起」，
 > 跑完 8 段改写只能一段段手抄。
+
+### 10.1.1 视觉语言：「红笔 · 纸稿」
+
+界面刻意不长成通用 SaaS 控制台——产品做的是「去掉 AI 味」，自己顶着灰白圆角卡片和
+`bg-zinc-50` 才最没说服力。设计令牌集中在 `apps/web/app/globals.css` 的 `:root`：
+
+| 语义 | 令牌 | 浅色 | 深色 |
+|---|---|---|---|
+| 纸 | `--paper` / `--paper-raised` / `--paper-sunk` | `#faf6ee` / `#fffdf8` / `#f2ebdd` | `#131110` / `#1b1815` / `#0d0b0a` |
+| 墨 | `--ink` / `--ink-soft` / `--ink-faint` | `#1c1917` / `#57534e` / `#8b8378` | `#ece4d6` / `#b3a897` / `#7d7364` |
+| 界线 | `--rule` / `--rule-strong` | `#e3dac8` / `#cfc3aa` | `#2c2722` / `#443c33` |
+| 校对标色 | `--vermilion` / `-wash` / `-ink` | `#b3371f` / `#f4ded7` / `#8c2a16` | `#e37655` / `#3a211a` / `#f0916f` |
+| 档位 | `--moss` / `--amber` / `--sky` / `--rose`（各带 `-wash`） | 低/中/提示/高 | 同族低饱和 |
+
+- 字体：`.display` / `.num` 走 `--font-serif`（Songti SC → Noto Serif CJK → STSong → SimSun），
+  正文走 `--font-sans`（PingFang → 雅黑）。中文有真衬线，不会退成系统默认；
+- 组件类：`.sheet`（纸面 + 2.8% `feTurbulence` 纸纹）、`.rule-double`（单据/报刊双线）、
+  `.seal`（印章式档位徽标，`rotate(-2.5deg)` + 内描边）、`.marker`（马克笔只压下半行）、
+  `.btn` / `.btn-solid` / `.btn-line` / `.btn-danger`、`.field`、`.chip`（方角标签纸，
+  `aria-pressed="true"` 墨底；`data-tone="alt"` 的词库 chip 按下转朱红）、`.alert-*`、`.tbl`；
+- **这些类必须待在 `@layer components` 里**：Tailwind v4 的工具类在 `@layer utilities`，
+  而无层 CSS 永远压过带层规则。放在顶层会让 `<select className="field w-[150px]">` 的
+  `w-[150px]` 被 `.field { width: 100% }` 吃掉（实测把顶栏主按钮推出视口 400px，见 CHANGELOG）；
+- 动效只有四个：`rise`（面板上浮）、`draw-bar`（进度条从左画）、`ink-in`（印章盖下）、
+  `breathe`（流式呼吸点），全部在 `prefers-reduced-motion` 下关闭；纸纹用噪点而不是渐变，
+  避免看起来像 AI 生图；
+- 顶栏是**三块 flex**（风格 | 词库 | 操作组）：操作组 `shrink-0 flex-nowrap`，宁可整组换行，
+  也不让内部 wrap 把主按钮撕到中间；组内部每个可点元素必须 `shrink-0 whitespace-nowrap`，
+  否则两字导航会被逐字竖排。
+
+> **实现注记（2026-12-07）**：v0.14 之前全部 12 个组件是 `zinc-*` + `rounded-full` + 卡片阴影，
+> `/settings` 是一屏平铺表单（配第二个供应商时分不清在编辑谁）。重做时把类名一次性收敛到
+> 上面这组语义类，组件里不再出现颜色工具类；`/settings` 改为「左列表 + 右详情 + 预设网格向导」。
 
 ### 10.2 交互与状态流
 

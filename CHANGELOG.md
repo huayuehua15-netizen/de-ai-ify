@@ -59,8 +59,25 @@
   Windows 记事本与 `Set-Content -Encoding UTF8` 都会写 BOM，用 `utf-8` 硬读会把合法配置报成
   `Unexpected UTF-8 BOM`）
 
+- **界面整体重做：「红笔 · 纸稿」**（`apps/web/app/globals.css` + 全部 12 个组件）。原来的界面是
+  一套通用 SaaS 灰白圆角（`zinc-*` + `rounded-full` + 卡片阴影），而产品做的事恰恰是「去掉 AI 味」——
+  界面自己长成了模板，说服力是负的。改为校对台语义：暖纸底 + 墨色字 + 朱红校对标色、宋体承担
+  标题与数字、方角细边、虚线装订线、印章式档位徽标、马克笔划线高亮；深色模式同步换纸为墨。
+- **`/settings` 重做成「供应商列表 + 添加向导」**：原来是一屏平铺的表单，配置第二个供应商时
+  分不清正在编辑谁。左侧列出已配置项（含默认标记与密钥状态点），右侧详情；「+ 添加供应商」
+  进预设网格（DeepSeek / 智谱 / Kimi / MiniMax / 百炼 / Ollama / 任意 OpenAI 兼容），点一个再填 key。
+  保存前可「测试连通性」列出可用模型，不消耗 token
+
 ### 修复
 
+- **顶栏主按钮被挤出屏幕 400px**：`globals.css` 里的组件类（`.field` / `.btn` / `.chip` …）裸写在
+  顶层，而 Tailwind v4 的工具类在 `@layer utilities` 里——**无层规则永远压过带层规则**，于是
+  `<select className="field w-[150px]">` 的宽度被 `.field { width: 100% }` 吃掉，select 撑到 585px，
+  把「一键改写」推出视口（实测 `scrollWidth 1837 > clientWidth 1440`）。全部组件类移进
+  `@layer components`，并在 `nowrap` 的操作组里给每项补 `shrink-0`（否则两字导航会被逐字竖排）
+- **web 镜像构建失败**：`docker/Dockerfile.web` 要 `COPY /repo/apps/web/public`，而该目录在
+  `0b12a43` 清理脚手架时被删空，`docker compose build web` 直接报 `"/repo/apps/web/public": not found`。
+  补 `apps/web/public/.gitkeep` 并在文件里写明这条依赖
 - **批量页会逐条拦超字数上限的条目**：后端按条校验、只要一条超就整批 400（`routers/batch.py` 报「第 N 条超过 X 字上限」），而 `/batch` 页原来只显示总字数（上限来自 `/health` 的 `limits.max_text_chars`，工作台读了、批量页没读），用户得自己数到第几条。新增 `apps/web/lib/draft-limits.ts`（`oversizedIndexes` / `oversizeWarning`，9 例单测），列表标红、提交按钮置灰、提示写明是第几条
 - **`jieba` 这个 19 MB 的死依赖移除了**：它从 v0.1 起就写在 `pyproject.toml` 里，
   却**全项目零 import**——`engine/segment.py` 的 `count_words()` 从第一天就明确

@@ -85,11 +85,12 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-5 py-7">
+      <header className="rule-double flex flex-wrap items-end justify-between gap-3 pb-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">模型设置</h1>
-          <p className="mt-1 text-sm text-zinc-500">
+          <p className="label-caps">Providers</p>
+          <h1 className="display mt-1 text-[24px]">模型设置</h1>
+          <p className="mt-1 max-w-[56ch] text-[12px] leading-relaxed text-ink-soft">
             管理模型供应商，配置后可在改写时选择使用。密钥加密存储，不回显明文。
           </p>
         </div>
@@ -98,62 +99,50 @@ export function SettingsPage() {
             type="button"
             onClick={() => void reload()}
             disabled={busy}
-            className="rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-600 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-900"
+            className="btn btn-line"
           >
             刷新
           </button>
           <button
             type="button"
             onClick={() => setView({ mode: "add" })}
-            className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+            className="btn btn-solid"
           >
             + 添加供应商
           </button>
         </div>
       </header>
 
-      {error && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-300">
-          {error}
-        </div>
-      )}
+      {error && <div className="alert alert-rose">{error}</div>}
 
       {view.mode === "list" ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-[280px_1fr]">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-[270px_minmax(0,1fr)]">
           {/* 左：已配置列表 */}
-          <aside className="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
-            <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-              已配置（{configs.length}）
-            </h2>
+          <aside className="sheet px-3 py-3">
+            <h2 className="label-caps mb-2">已配置（{configs.length}）</h2>
             {loading ? (
-              <p className="px-1 py-4 text-sm text-zinc-400">加载中…</p>
+              <p className="py-4 text-[11.5px] text-ink-faint">加载中…</p>
             ) : configs.length === 0 ? (
-              <p className="px-1 py-4 text-sm text-zinc-400">
+              <p className="py-3 text-[11.5px] leading-relaxed text-ink-faint">
                 还没有配置供应商。评分不需要模型；改写需要至少一个。
               </p>
             ) : (
-              <ul className="flex flex-col gap-1">
+              <ul className="flex flex-col">
                 {configs.map((cfg) => (
-                  <li key={cfg.id}>
+                  <li key={cfg.id} className="border-t border-rule first:border-t-0">
                     <button
                       type="button"
                       onClick={() => setView({ mode: "edit", cfg })}
-                      className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900"
+                      className="flex w-full items-center gap-2 border-l-2 border-l-transparent py-2 pl-2 text-left transition-colors hover:border-l-vermilion hover:bg-paper-sunk/60"
                     >
                       <span
-                        className={`h-2 w-2 shrink-0 rounded-full ${
-                          cfg.has_key || cfg.kind === "ollama"
-                            ? "bg-emerald-500"
-                            : "bg-amber-500"
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                          cfg.has_key || cfg.kind === "ollama" ? "bg-moss" : "bg-amber"
                         }`}
                       />
-                      <span className="flex-1 truncate text-sm text-zinc-800 dark:text-zinc-200">
-                        {cfg.name}
-                      </span>
+                      <span className="display flex-1 truncate text-[13px]">{cfg.name}</span>
                       {cfg.is_default && (
-                        <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">
-                          默认
-                        </span>
+                        <span className="seal px-1 py-px text-[9px]">默认</span>
                       )}
                     </button>
                   </li>
@@ -163,7 +152,7 @@ export function SettingsPage() {
           </aside>
 
           {/* 右：说明区 */}
-          <section className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
+          <section className="sheet flex flex-col gap-3 px-6 py-5">
             {configs.length === 0 ? (
               <EmptyHint />
             ) : (
@@ -199,19 +188,29 @@ export function SettingsPage() {
   );
 }
 
+function BackLink({ onClick, label = "← 返回" }: { onClick: () => void; label?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="border-b border-dotted border-ink-faint text-[11.5px] text-ink-soft transition-colors hover:border-ink hover:text-ink"
+    >
+      {label}
+    </button>
+  );
+}
+
 function EmptyHint() {
   return (
     <div className="flex flex-col gap-3">
-      <h3 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
-        还没有供应商
-      </h3>
-      <p className="text-sm leading-6 text-zinc-500">
-        点右上角「+ 添加供应商」，从预设里选一个（DeepSeek / 智谱 / Kimi / MiniMax /
-        阿里百炼 / Ollama 本地 / 任意 OpenAI 兼容端点），填 key 后即可改写。
+      <h3 className="display text-[16px]">还没有供应商</h3>
+      <p className="max-w-[64ch] text-[12px] leading-[1.85] text-ink-soft">
+        点右上角「+ 添加供应商」，从预设里选一个（DeepSeek / 智谱 / Kimi / MiniMax / 阿里百炼 /
+        Ollama 本地 / 任意 OpenAI 兼容端点），填 key 后即可改写。
       </p>
-      <p className="text-sm leading-6 text-zinc-500">
-        没有模型也能用：<strong className="text-zinc-700 dark:text-zinc-300">AI 味评分是纯本地的</strong>
-        ，不需要任何 key。
+      <p className="max-w-[64ch] text-[12px] leading-[1.85] text-ink-soft">
+        没有模型也能用：
+        <strong className="marker text-ink">AI 味评分是纯本地的</strong>，不需要任何 key。
       </p>
     </div>
   );
@@ -229,29 +228,29 @@ function DefaultSummary({
   const current = configs.find((c) => c.is_default) ?? configs[0];
   return (
     <div className="flex flex-col gap-4">
-      <h3 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">当前默认</h3>
+      <h3 className="label-caps">当前默认</h3>
       {current && (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-          <dt className="text-zinc-500">名称</dt>
-          <dd className="text-zinc-800 dark:text-zinc-200">{current.name}</dd>
-          <dt className="text-zinc-500">类型</dt>
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2 text-[12px]">
+          <dt className="text-ink-faint">名称</dt>
+          <dd className="display text-[13px]">{current.name}</dd>
+          <dt className="text-ink-faint">类型</dt>
           <dd>{KIND_LABEL[current.kind] ?? current.kind}</dd>
-          <dt className="text-zinc-500">端点</dt>
-          <dd className="break-all font-mono text-xs text-zinc-600 dark:text-zinc-400">
+          <dt className="text-ink-faint">端点</dt>
+          <dd className="break-all font-mono text-[11px] text-ink-soft">
             {current.base_url || "（SDK 默认）"}
           </dd>
-          <dt className="text-zinc-500">模型</dt>
-          <dd className="font-mono text-xs">{current.default_model || "（未设置）"}</dd>
-          <dt className="text-zinc-500">密钥</dt>
-          <dd className="font-mono text-xs">
+          <dt className="text-ink-faint">模型</dt>
+          <dd className="font-mono text-[11px]">{current.default_model || "（未设置）"}</dd>
+          <dt className="text-ink-faint">密钥</dt>
+          <dd className="font-mono text-[11px]">
             {current.has_key ? current.key_mask : current.kind === "ollama" ? "不需要" : "未配置"}
           </dd>
         </dl>
       )}
       {configs.length > 1 && (
-        <div className="flex flex-col gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
-          <p className="text-xs text-zinc-500">切换默认供应商：</p>
-          <div className="flex flex-wrap gap-2">
+        <div className="flex flex-col gap-2 border-t border-rule pt-3">
+          <p className="text-[11px] text-ink-faint">切换默认供应商：</p>
+          <div className="flex flex-wrap gap-1.5">
             {configs
               .filter((c) => !c.is_default)
               .map((c) => (
@@ -260,7 +259,7 @@ function DefaultSummary({
                   type="button"
                   disabled={busy}
                   onClick={() => onSetDefault(c)}
-                  className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+                  className="btn btn-line py-1"
                 >
                   设为默认：{c.name}
                 </button>
@@ -288,15 +287,9 @@ function AddProviderPanel({
   if (!picked) {
     return (
       <div className="flex flex-col gap-4">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="text-sm text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
-          >
-            ← 返回
-          </button>
-          <h2 className="text-lg font-semibold">添加供应商</h2>
+        <div className="flex items-baseline gap-3">
+          <BackLink onClick={onCancel} />
+          <h2 className="display text-[18px]">添加供应商</h2>
         </div>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {presets.map((p) => (
@@ -304,18 +297,16 @@ function AddProviderPanel({
               key={p.id}
               type="button"
               onClick={() => setPicked(p)}
-              className="group flex items-start gap-3 rounded-xl border border-zinc-200 p-4 text-left transition-all hover:border-zinc-400 hover:shadow-sm dark:border-zinc-800 dark:hover:border-zinc-600"
+              className="sheet group flex items-start gap-3 px-3.5 py-3.5 text-left transition-colors hover:border-vermilion"
             >
-              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-sm font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+              <span className="display mt-px flex h-7 w-7 shrink-0 items-center justify-center border border-rule-strong text-[13px] text-ink-soft transition-colors group-hover:border-vermilion group-hover:text-vermilion">
                 {p.name.slice(0, 1)}
               </span>
-              <span className="flex flex-1 flex-col gap-0.5">
-                <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-                  {p.name}
-                </span>
-                <span className="text-xs text-zinc-500">{p.note}</span>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="display truncate text-[13px]">{p.name}</span>
+                <span className="text-[11px] leading-snug text-ink-faint">{p.note}</span>
                 {p.models.length > 0 && (
-                  <span className="mt-1 font-mono text-[11px] text-zinc-400">
+                  <span className="mt-1 truncate font-mono text-[10px] text-ink-faint/80">
                     {p.models.slice(0, 2).join(" · ")}
                   </span>
                 )}
@@ -392,9 +383,7 @@ function ProviderForm({
   const [kind, setKind] = useState<string>(existing?.kind ?? preset?.kind ?? "openai");
   const [baseUrl, setBaseUrl] = useState(existing?.base_url ?? preset?.base_url ?? "");
   const [apiKey, setApiKey] = useState("");
-  const [model, setModel] = useState(
-    existing?.default_model ?? (preset?.models[0] ?? ""),
-  );
+  const [model, setModel] = useState(existing?.default_model ?? (preset?.models[0] ?? ""));
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<ConnectivityResult | null>(null);
@@ -407,9 +396,10 @@ function ProviderForm({
     setResult(null);
     try {
       const key = apiKey.trim() || null;
-      const res = isEdit && existing
-        ? await testProviderConfig(existing.id)
-        : await testProviderDraft({ kind, base_url: baseUrl, api_key: key });
+      const res =
+        isEdit && existing
+          ? await testProviderConfig(existing.id)
+          : await testProviderDraft({ kind, base_url: baseUrl, api_key: key });
       setResult(res);
       if (res.ok && res.models.length > 0 && !model) setModel(res.models[0]);
     } catch (err) {
@@ -449,35 +439,29 @@ function ProviderForm({
   };
 
   return (
-    <div className="flex flex-col gap-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="text-sm text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
-        >
-          ← 返回
-        </button>
-        <h2 className="text-lg font-semibold">{isEdit ? "编辑供应商" : `配置：${name}`}</h2>
+    <div className="sheet flex flex-col gap-4 px-6 py-5">
+      <div className="flex items-baseline gap-3">
+        <BackLink onClick={onCancel} />
+        <h2 className="display text-[18px]">{isEdit ? "编辑供应商" : `配置：${name}`}</h2>
       </div>
 
-      {preset?.note && <p className="text-xs text-zinc-500">{preset.note}</p>}
+      {preset?.note && (
+        <p className="border-l-2 border-sky/50 pl-2 text-[11px] leading-relaxed text-sky">
+          {preset.note}
+        </p>
+      )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-5 gap-y-3.5 sm:grid-cols-2">
         <Field label="显示名称">
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className={INPUT}
+            className="field"
             placeholder="例如：我的 DeepSeek"
           />
         </Field>
         <Field label="接口类型">
-          <select
-            value={kind}
-            onChange={(e) => setKind(e.target.value)}
-            className={INPUT}
-          >
+          <select value={kind} onChange={(e) => setKind(e.target.value)} className="field">
             <option value="openai">OpenAI 兼容（含智谱/Kimi/DeepSeek 等）</option>
             <option value="anthropic">Anthropic Claude</option>
             <option value="ollama">Ollama 本地</option>
@@ -487,7 +471,7 @@ function ProviderForm({
           <input
             value={baseUrl}
             onChange={(e) => setBaseUrl(e.target.value)}
-            className={`${INPUT} font-mono text-xs`}
+            className="field font-mono text-[11.5px]"
             placeholder={kind === "ollama" ? "http://127.0.0.1:11434" : "https://…/v1"}
           />
         </Field>
@@ -507,7 +491,7 @@ function ProviderForm({
             type="password"
             autoComplete="off"
             disabled={!needsKey}
-            className={`${INPUT} font-mono text-xs disabled:opacity-40`}
+            className="field font-mono text-[11.5px] disabled:opacity-40"
             placeholder={isEdit && existing?.has_key ? "（保持不变）" : "sk-…"}
           />
         </Field>
@@ -515,13 +499,15 @@ function ProviderForm({
           <input
             value={model}
             onChange={(e) => setModel(e.target.value)}
-            className={`${INPUT} font-mono text-xs`}
+            className="field font-mono text-[11.5px]"
             placeholder="deepseek-chat"
             list="model-suggestions"
           />
           {(preset?.models.length ?? 0) > 0 && (
             <datalist id="model-suggestions">
-              {preset?.models.map((m) => <option key={m} value={m} />)}
+              {preset?.models.map((m) => (
+                <option key={m} value={m} />
+              ))}
             </datalist>
           )}
         </Field>
@@ -529,18 +515,12 @@ function ProviderForm({
 
       {/* 测试结果 */}
       {result && (
-        <div
-          className={`rounded-lg border px-3 py-2 text-xs ${
-            result.ok
-              ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300"
-              : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-300"
-          }`}
-        >
+        <div className={result.ok ? "alert alert-moss" : "alert alert-rose"}>
           {result.ok ? (
             <>
               连接成功，可用模型 {result.models.length} 个
               {result.models.length > 0 && (
-                <span className="ml-1 font-mono">
+                <span className="ml-1 font-mono text-[11px]">
                   （{result.models.slice(0, 4).join(", ")}
                   {result.models.length > 4 ? "…" : ""}）
                 </span>
@@ -552,12 +532,12 @@ function ProviderForm({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+      <div className="flex flex-wrap items-center gap-2 border-t border-rule pt-3">
         <button
           type="button"
           onClick={() => void handleTest()}
           disabled={testing || (!needsKey && !baseUrl)}
-          className="rounded-lg border border-zinc-300 px-3 py-2 text-sm transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+          className="btn btn-line"
         >
           {testing ? "测试中…" : "测试连通性"}
         </button>
@@ -565,7 +545,7 @@ function ProviderForm({
           type="button"
           onClick={() => void handleSave()}
           disabled={!canSave || saving}
-          className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+          className="btn btn-solid"
         >
           {saving ? "保存中…" : isEdit ? "保存修改" : "保存"}
         </button>
@@ -577,7 +557,7 @@ function ProviderForm({
                 type="button"
                 disabled={busy}
                 onClick={() => void onSetDefault(existing)}
-                className="ml-auto rounded-lg border border-zinc-300 px-3 py-2 text-sm transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+                className="btn btn-line ml-auto"
               >
                 设为默认
               </button>
@@ -587,7 +567,7 @@ function ProviderForm({
                 type="button"
                 disabled={busy}
                 onClick={() => void onDelete(existing)}
-                className={`${existing.is_default ? "ml-auto" : ""} rounded-lg border border-rose-300 px-3 py-2 text-sm text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 dark:border-rose-800 dark:text-rose-400 dark:hover:bg-rose-950`}
+                className={`btn btn-danger ${existing.is_default ? "ml-auto" : ""}`}
               >
                 删除
               </button>
@@ -598,9 +578,6 @@ function ProviderForm({
     </div>
   );
 }
-
-const INPUT =
-  "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-800 outline-none transition-colors focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:focus:border-zinc-400";
 
 function Field({
   label,
@@ -613,9 +590,9 @@ function Field({
 }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">{label}</span>
+      <span className="label-caps">{label}</span>
       {children}
-      {hint && <span className="text-[11px] text-zinc-400">{hint}</span>}
+      {hint && <span className="text-[10.5px] leading-snug text-ink-faint">{hint}</span>}
     </label>
   );
 }

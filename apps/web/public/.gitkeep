@@ -1,0 +1,7 @@
+# 这个空文件只为让 Git 保留 public/ 目录。
+#
+# Next.js 的 standalone 产物不含 public，镜像里由 docker/Dockerfile.web
+# 单独 COPY 进来；目录一旦不存在，docker build 会直接报
+# `"/repo/apps/web/public": not found` 而整个 web 镜像构建失败。
+#
+# 有静态资源（robots.txt、og 图、字体等）时直接放这个目录即可。

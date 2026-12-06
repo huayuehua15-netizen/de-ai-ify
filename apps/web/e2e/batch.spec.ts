@@ -49,7 +49,9 @@ test.describe("批量改写全链路", () => {
       const cell = rows.nth(i);
       await expect(cell).toContainText("完成");
       await expect(cell).toContainText("→");
-      await expect(cell).toContainText("(");
+      // Δ 用全角括号（中文界面排版）；这里只钉住「带符号的括号」这件事，
+      // 不锁死是全角还是半角——那是 UI 排版选择，不是契约。
+      await expect(cell).toContainText(/[（(]\d+[）)]/);
     }
 
     // 正文是真的回来了，不是「服务重启后正文不保留」那行占位

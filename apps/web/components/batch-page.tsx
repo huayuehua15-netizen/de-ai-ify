@@ -33,11 +33,6 @@ import { latencyHint } from "@/lib/model-hint";
 import { MAX_LEXICONS, atCapBlocking, toggleCapped } from "@/lib/selection";
 import type { BatchItemOut, BatchJobOut, Lexicon, ProviderConfig, StyleOut } from "@/lib/types";
 
-const BTN_GHOST =
-  "rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-600 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-900";
-const BTN_PRIMARY =
-  "rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200";
-
 /** 轮询间隔：批量条目少则快，多了放慢，避免把限流（60 次/分钟）打爆。 */
 const POLL_MS = 900;
 
@@ -100,11 +95,12 @@ const STATUS_LABEL: Record<BatchItemOut["status"], string> = {
   failed: "失败",
 };
 
+/** 状态章：方框 + 字色，不用底色块（纸面上不糊一片） */
 const STATUS_CLASS: Record<BatchItemOut["status"], string> = {
-  pending: "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400",
-  running: "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300",
-  ok: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
-  failed: "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
+  pending: "border-rule-strong text-ink-faint",
+  running: "border-sky/50 text-sky",
+  ok: "border-moss/50 text-moss",
+  failed: "border-rose/50 text-rose",
 };
 
 export function BatchPage() {
@@ -242,10 +238,7 @@ export function BatchPage() {
 
   const totalChars = drafts.reduce((n, d) => n + d.text.length, 0);
   /** 超限条目的下标：列表标红、提交拦截、提示指明是第几条 */
-  const tooLong = useMemo(
-    () => new Set(oversizedIndexes(drafts, maxChars)),
-    [drafts, maxChars],
-  );
+  const tooLong = useMemo(() => new Set(oversizedIndexes(drafts, maxChars)), [drafts, maxChars]);
   const limitWarning = oversizeWarning(drafts, maxChars);
 
   const handleSubmit = useCallback(async () => {
@@ -300,37 +293,31 @@ export function BatchPage() {
   const running = job?.status === "queued" || job?.status === "running";
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-5 py-7">
+      <header className="rule-double flex flex-wrap items-end justify-between gap-3 pb-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">批量改写</h1>
-          <p className="mt-1 text-sm text-zinc-500">
+          <p className="label-caps">Batch</p>
+          <h1 className="display mt-1 text-[24px]">批量改写</h1>
+          <p className="mt-1 text-[12px] text-ink-soft">
             一次最多 50 段，并发由服务端控制；单条失败不影响其他条目。
           </p>
         </div>
-        <div className="flex gap-2">
-          <Link href="/" className={BTN_GHOST}>
+        <div className="flex items-center gap-2">
+          <Link href="/" className="btn btn-line">
             ← 回到编辑器
           </Link>
           {job && (
-            <button type="button" onClick={reset} className={BTN_GHOST}>
+            <button type="button" onClick={reset} className="btn btn-line">
               新建一批
             </button>
           )}
         </div>
       </header>
 
-      {error && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-300">
-          {error}
-        </div>
-      )}
+      {error && <div className="alert alert-rose">{error}</div>}
 
       {notice && (
-        <div
-          role="status"
-          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300"
-        >
+        <div role="status" className="alert alert-moss">
           {notice}
         </div>
       )}
@@ -348,13 +335,13 @@ export function BatchPage() {
       ) : (
         <>
           {/* 参数行 */}
-          <div className="flex flex-wrap items-end gap-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
+          <div className="sheet flex flex-wrap items-end gap-x-5 gap-y-3 px-4 py-3">
             <label className="flex flex-col gap-1">
-              <span className="text-xs text-zinc-500">改写风格</span>
+              <span className="label-caps">改写风格</span>
               <select
                 value={styleId}
                 onChange={(e) => setStyleId(e.target.value)}
-                className="rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-950"
+                className="field py-1 text-[12px]"
               >
                 {styles.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -364,12 +351,12 @@ export function BatchPage() {
               </select>
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-xs text-zinc-500">模型</span>
+              <span className="label-caps">模型</span>
               <select
                 value={configId}
                 onChange={(e) => setConfigId(e.target.value)}
                 title={modelHint ?? undefined}
-                className="rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-950"
+                className="field py-1 text-[12px]"
               >
                 <option value="">默认供应商</option>
                 {enabledConfigs.map((c) => (
@@ -383,15 +370,15 @@ export function BatchPage() {
             {modelHint && (
               <p
                 role="note"
-                className="mb-1 max-w-[260px] text-[11px] leading-snug text-amber-600 dark:text-amber-400"
+                className="mb-1 max-w-[240px] border-l-2 border-amber pl-2 text-[10.5px] leading-snug text-amber"
               >
                 本地模型每条要 30–120 秒，整批会更久；关掉页面不影响服务端跑完。
               </p>
             )}
             {lexicons.length > 0 && (
               <div className="flex flex-col gap-1">
-                <span className="text-xs text-zinc-500">词库（整批共用）</span>
-                <div className="flex flex-wrap gap-1.5">
+                <span className="label-caps">词库（整批共用）</span>
+                <div className="flex flex-wrap gap-1">
                   {lexicons.map((lex) => {
                     const on = lexiconIds.includes(lex.id);
                     const blocked = atCapBlocking(lexiconIds, lex.id, MAX_LEXICONS);
@@ -409,11 +396,7 @@ export function BatchPage() {
                         onClick={() =>
                           setLexiconIds((prev) => toggleCapped(prev, lex.id, MAX_LEXICONS))
                         }
-                        className={`rounded-full border px-2.5 py-1 text-xs transition-all ${
-                          on
-                            ? "border-sky-600 bg-sky-600 font-medium text-white dark:border-sky-400 dark:bg-sky-400 dark:text-sky-950"
-                            : "border-dashed border-zinc-300 bg-white text-zinc-500 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400"
-                        } ${blocked ? "cursor-not-allowed opacity-40" : ""}`}
+                        className="chip"
                       >
                         {lex.name}
                       </button>
@@ -422,19 +405,20 @@ export function BatchPage() {
                 </div>
               </div>
             )}
-            <span className="ml-auto text-xs text-zinc-500">
-              已解析 <strong>{drafts.length}</strong> 段 · 共{" "}
-              <strong>{totalChars.toLocaleString()}</strong> 字
+            <span className="num ml-auto text-[11px] text-ink-faint">
+              已解析 <strong className="text-ink">{drafts.length}</strong> 段 · 共{" "}
+              <strong className="text-ink">{totalChars.toLocaleString()}</strong> 字
             </span>
           </div>
 
           {/* 输入区 */}
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium">粘贴多段文本</span>
-                <span className="text-xs text-zinc-400">
-                  用独占一行的 <code className="rounded bg-zinc-100 px-1 dark:bg-zinc-800">---</code>{" "}
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="display text-[13.5px]">粘贴多段文本</span>
+                <span className="text-[10.5px] text-ink-faint">
+                  用独占一行的{" "}
+                  <code className="border border-rule-strong px-1 font-mono">---</code>{" "}
                   分隔；没有分隔行则按空行分段
                 </span>
               </div>
@@ -442,23 +426,23 @@ export function BatchPage() {
                 value={raw}
                 onChange={(e) => applyRaw(e.target.value)}
                 placeholder={"第一段……\n\n---\n\n第二段……"}
-                className="h-64 w-full resize-y rounded-xl border border-zinc-300 bg-white p-3 font-mono text-sm leading-relaxed outline-none focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-950 dark:focus:border-zinc-500"
+                className="field h-64 resize-y font-serif text-[13px] leading-[1.75]"
               />
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-500">
+              <label className="flex cursor-pointer items-center gap-2 text-[11px] text-ink-faint">
                 <input
                   type="file"
                   multiple
                   accept=".txt,.md,.markdown,text/plain"
                   onChange={(e) => void handleFiles(e.target.files)}
-                  className="text-xs"
+                  className="text-[11px]"
                 />
                 或选择多个 .txt / .md 文件（最多 50 个）
               </label>
             </div>
 
             <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium">待处理清单</span>
+              <div className="flex items-baseline justify-between">
+                <span className="display text-[13.5px]">待处理清单</span>
                 {drafts.length > 0 && (
                   <button
                     type="button"
@@ -466,39 +450,35 @@ export function BatchPage() {
                       setDrafts([]);
                       setRaw("");
                     }}
-                    className="text-xs text-zinc-400 hover:text-rose-500"
+                    className="text-[11px] text-ink-faint hover:text-rose"
                   >
                     清空
                   </button>
                 )}
               </div>
-              <div className="h-64 overflow-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
+              <div className="h-64 overflow-auto border border-rule bg-paper-raised">
                 {drafts.length === 0 ? (
-                  <p className="p-6 text-center text-sm text-zinc-400">
+                  <p className="p-6 text-center text-[11.5px] text-ink-faint">
                     还没有条目。左边粘贴或选择文件后这里会列出来。
                   </p>
                 ) : (
-                  <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                  <ul className="flex flex-col">
                     {drafts.map((d, i) => {
                       const over = tooLong.has(i);
                       return (
                         <li
                           key={d.key}
-                          className={`flex items-start gap-2 px-3 py-2 text-sm ${
-                            over ? "bg-rose-50/70 dark:bg-rose-950/30" : ""
+                          className={`flex items-start gap-2 border-b border-rule px-3 py-2 last:border-b-0 ${
+                            over ? "bg-rose-wash/60" : ""
                           }`}
                         >
-                          <span className="mt-0.5 w-6 shrink-0 text-xs text-zinc-400">{i + 1}</span>
+                          <span className="num mt-0.5 w-5 shrink-0 text-[10.5px] text-ink-faint">
+                            {i + 1}
+                          </span>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate font-medium text-zinc-700 dark:text-zinc-300">
-                              {d.title}
-                            </p>
+                            <p className="truncate text-[12.5px] text-ink">{d.title}</p>
                             <p
-                              className={`truncate text-xs ${
-                                over
-                                  ? "text-rose-600 dark:text-rose-400"
-                                  : "text-zinc-400"
-                              }`}
+                              className={`truncate text-[10.5px] ${over ? "text-rose" : "text-ink-faint"}`}
                             >
                               {d.text.length.toLocaleString()} 字 · {d.text.slice(0, 40)}
                               {over && ` · 超过单条 ${maxChars.toLocaleString()} 字上限`}
@@ -507,7 +487,7 @@ export function BatchPage() {
                           <button
                             type="button"
                             onClick={() => removeDraft(d.key)}
-                            className="shrink-0 text-xs text-zinc-400 hover:text-rose-500"
+                            className="shrink-0 text-[10.5px] text-ink-faint hover:text-rose"
                           >
                             移除
                           </button>
@@ -520,21 +500,19 @@ export function BatchPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               disabled={submitting || drafts.length === 0 || Boolean(limitWarning)}
               title={limitWarning ?? undefined}
               onClick={() => void handleSubmit()}
-              className={BTN_PRIMARY}
+              className="btn btn-solid"
             >
               {submitting ? "提交中…" : `开始改写 ${drafts.length} 段`}
             </button>
-            {limitWarning && (
-              <span className="text-xs text-rose-600 dark:text-rose-400">{limitWarning}</span>
-            )}
+            {limitWarning && <span className="text-[11px] text-rose">{limitWarning}</span>}
             {enabledConfigs.length === 0 && (
-              <span className="text-xs text-amber-600 dark:text-amber-400">
+              <span className="text-[11px] text-amber">
                 还没有可用的模型供应商，先去{" "}
                 <Link href="/settings" className="underline">
                   模型设置
@@ -569,11 +547,7 @@ function JobPanel({ job, running, expanded, onToggle, onReset, onNotice, styleLa
     failed: "失败",
   };
   const tone =
-    job.status === "done"
-      ? "text-emerald-600 dark:text-emerald-400"
-      : job.status === "failed"
-        ? "text-rose-600 dark:text-rose-400"
-        : "text-sky-600 dark:text-sky-400";
+    job.status === "done" ? "text-moss" : job.status === "failed" ? "text-rose" : "text-sky";
 
   /** 能导出的条目数（服务重启后正文没了，这里会少） */
   const ready = exportableItems(job).length;
@@ -612,26 +586,27 @@ function JobPanel({ job, running, expanded, onToggle, onReset, onNotice, styleLa
   return (
     <div className="flex flex-col gap-4">
       {/* 进度总览 */}
-      <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className={`text-sm font-medium ${tone}`}>{statusText[job.status]}</span>
-            <span className="text-xs text-zinc-400">
+      <div className="sheet px-4 py-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <div className="flex items-baseline gap-2">
+            <span className={`display text-[14px] ${tone}`}>{statusText[job.status]}</span>
+            <span className="num text-[11px] text-ink-faint">
               {job.done} 成功 / {job.failed} 失败 / {job.pending} 待处理 · 共 {job.total} 段
             </span>
           </div>
-          <span className="font-mono text-xs text-zinc-400">{job.job_id.slice(0, 8)}</span>
+          <span className="font-mono text-[10.5px] text-ink-faint">{job.job_id.slice(0, 8)}</span>
         </div>
 
-        <div className="mt-3 h-2 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+        {/* 进度：底纹细线 + 实心填充，进度条从左"画"出来 */}
+        <div className="relative mt-3 h-[6px] w-full overflow-hidden bg-rule">
           <div
-            className={`h-full rounded-full transition-all duration-500 ${
-              job.status === "failed" ? "bg-rose-500" : "bg-emerald-500"
+            className={`bar-fill absolute inset-y-0 left-0 ${
+              job.status === "failed" ? "bg-rose" : "bg-moss"
             }`}
             style={{ width: `${Math.max(2, Math.round(job.progress * 100))}%` }}
           />
         </div>
-        <p className="mt-2 text-xs text-zinc-400">
+        <p className="mt-2 text-[10.5px] text-ink-faint">
           {pct(job.progress)} · 风格 {styleLabel(job.style)} · 模型 {job.model || "默认"}
           {running && " · 每 0.9 秒自动刷新，可离开本页，回来后进度还在"}
         </p>
@@ -639,124 +614,114 @@ function JobPanel({ job, running, expanded, onToggle, onReset, onNotice, styleLa
         {/* 导出：整批在结果都出来后才有意义，但不必等全部成功——
             失败条目本来就没正文，「导出 N 段」说的是有正文的那几段。 */}
         {ready > 0 && (
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800">
-            <button type="button" onClick={() => void handleCopyAll()} className={BTN_GHOST}>
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-rule pt-3">
+            <button type="button" onClick={() => void handleCopyAll()} className="btn btn-line">
               复制全部（{ready} 段）
             </button>
-            <button type="button" onClick={handleDownload} className={BTN_GHOST}>
+            <button type="button" onClick={handleDownload} className="btn btn-line">
               导出 .txt
             </button>
-            <span className="text-xs text-zinc-400">
+            <span className="text-[10.5px] leading-snug text-ink-faint">
               导出内容含标题、AI 味变化与正文；正文只在服务进程内存里，重启后就没有了
             </span>
           </div>
         )}
 
-        {job.error && (
-          <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:bg-rose-950 dark:text-rose-300">
-            {job.error}
-          </p>
-        )}
+        {job.error && <p className="alert alert-rose mt-2">{job.error}</p>}
       </div>
 
       {/* 逐条结果 */}
-      <div className="overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-zinc-50 text-xs text-zinc-500 dark:bg-zinc-900">
+      <div className="sheet overflow-x-auto">
+        <table className="tbl min-w-[760px]">
+          <thead>
             <tr>
-              <th className="px-3 py-2 font-medium">#</th>
-              <th className="px-3 py-2 font-medium">标题</th>
-              <th className="px-3 py-2 font-medium">状态</th>
-              <th className="px-3 py-2 font-medium">AI 味</th>
-              <th className="px-3 py-2 font-medium">结果</th>
+              <th className="w-[44px]">#</th>
+              <th className="w-[180px]">标题</th>
+              <th className="w-[112px]">状态</th>
+              <th className="w-[136px]">AI 味</th>
+              <th>结果</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+          <tbody>
             {job.items.map((it) => {
               const open = expanded.has(it.index);
               return (
-                <tr key={it.index} className="align-top hover:bg-zinc-50 dark:hover:bg-zinc-900/50">
-                  <td className="px-3 py-2 text-xs text-zinc-400">{it.index + 1}</td>
-                  <td className="max-w-[180px] px-3 py-2">
-                    <span className="line-clamp-1 text-zinc-700 dark:text-zinc-300">
+                <tr key={it.index} className="align-top">
+                  <td className="num text-[10.5px] text-ink-faint">{it.index + 1}</td>
+                  <td className="max-w-[180px]">
+                    <span className="line-clamp-1 text-[12.5px] text-ink">
                       {it.title || `第 ${it.index + 1} 段`}
                     </span>
                   </td>
-                  <td className="px-3 py-2">
+                  <td>
                     <span
-                      className={`rounded px-1.5 py-0.5 text-[11px] ${STATUS_CLASS[it.status]}`}
+                      className={`inline-block border px-1.5 py-px text-[10.5px] whitespace-nowrap ${STATUS_CLASS[it.status]}`}
                     >
                       {STATUS_LABEL[it.status]}
                     </span>
                     {it.gate && it.gate !== "off" && (
-                      <span className="ml-1 text-[11px] text-zinc-400">闸门 {it.gate}</span>
+                      <span className="ml-1 text-[10px] text-ink-faint">闸门 {it.gate}</span>
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2 tabular-nums text-xs">
+                  <td className="num whitespace-nowrap text-[11.5px]">
                     {it.score_before !== null && it.score_after !== null ? (
                       <>
-                        <span className="text-zinc-500">{it.score_before}</span>
-                        <span className="mx-1 text-zinc-400">→</span>
+                        <span className="text-ink-faint">{it.score_before}</span>
+                        <span className="mx-1 text-ink-faint">→</span>
                         <span
-                          className={
-                            it.score_after < it.score_before
-                              ? "font-medium text-emerald-600 dark:text-emerald-400"
-                              : "font-medium text-rose-600 dark:text-rose-400"
-                          }
+                          className={it.score_after < it.score_before ? "text-moss" : "text-rose"}
                         >
                           {it.score_after}
                         </span>
-                        <span className="ml-1 text-zinc-400">({it.delta})</span>
+                        <span className="ml-1 text-[10.5px] text-ink-faint">（{it.delta}）</span>
                       </>
                     ) : (
-                      <span className="text-zinc-300 dark:text-zinc-700">—</span>
+                      <span className="text-ink-faint/60">—</span>
                     )}
                   </td>
-                  <td className="px-3 py-2">
-                    {it.error && (
-                      <p className="mb-1 line-clamp-2 text-xs text-rose-600 dark:text-rose-400">
-                        {it.error}
-                      </p>
-                    )}
+                  <td>
+                    {it.error && <p className="mb-1 line-clamp-2 text-[11px] text-rose">{it.error}</p>}
                     {it.text ? (
                       <>
                         <p
-                          className={`whitespace-pre-wrap text-xs text-zinc-600 dark:text-zinc-400 ${
+                          className={`whitespace-pre-wrap font-serif text-[12.5px] leading-[1.7] text-ink-soft ${
                             open ? "" : "line-clamp-2"
                           }`}
                         >
                           {it.text}
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => onToggle(it.index)}
-                          className="mt-1 text-[11px] text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
-                        >
-                          {open ? "收起" : "展开全文"}
-                        </button>
-                        <span className="mx-1 text-zinc-300 dark:text-zinc-700">·</span>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyOne(it)}
-                          className="mt-1 text-[11px] text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
-                        >
-                          复制
-                        </button>
-                        <span className="mx-1 text-zinc-300 dark:text-zinc-700">·</span>
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadOne(it)}
-                          className="mt-1 text-[11px] text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
-                        >
-                          下载
-                        </button>
+                        <div className="mt-1 flex items-center gap-1.5 text-[10.5px] text-ink-faint">
+                          <button
+                            type="button"
+                            onClick={() => onToggle(it.index)}
+                            className="border-b border-dotted border-ink-faint/60 hover:border-ink hover:text-ink"
+                          >
+                            {open ? "收起" : "展开全文"}
+                          </button>
+                          <span className="text-ink-faint/40">·</span>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyOne(it)}
+                            className="border-b border-dotted border-ink-faint/60 hover:border-ink hover:text-ink"
+                          >
+                            复制
+                          </button>
+                          <span className="text-ink-faint/40">·</span>
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadOne(it)}
+                            className="border-b border-dotted border-ink-faint/60 hover:border-ink hover:text-ink"
+                          >
+                            下载
+                          </button>
+                        </div>
                       </>
                     ) : it.status === "ok" ? (
-                      <span className="text-xs text-zinc-400">
+                      <span className="text-[11px] text-ink-faint">
                         服务重启后正文不保留（隐私设计）
                       </span>
                     ) : it.status === "failed" ? null : (
-                      <span className="text-xs text-zinc-300 dark:text-zinc-700">等待中…</span>
+                      <span className="text-[11px] text-ink-faint/60">等待中…</span>
                     )}
                   </td>
                 </tr>
@@ -767,10 +732,10 @@ function JobPanel({ job, running, expanded, onToggle, onReset, onNotice, styleLa
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={onReset} className={BTN_GHOST}>
+        <button type="button" onClick={onReset} className="btn btn-line">
           再来一批
         </button>
-        <p className="text-xs text-zinc-400">
+        <p className="max-w-[62ch] text-[10.5px] leading-relaxed text-ink-faint">
           批量任务的正文只存在服务进程内，数据库里只有哈希、长度与分数——
           与单篇改写同一套隐私约定。
         </p>

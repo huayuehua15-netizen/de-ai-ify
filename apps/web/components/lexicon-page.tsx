@@ -44,13 +44,6 @@ const MODE_LABEL: Record<MatchMode, string> = {
   regex: "正则",
 };
 
-const INPUT =
-  "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-800 outline-none transition-colors focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:focus:border-zinc-400";
-const BTN_PRIMARY =
-  "rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300";
-const BTN_GHOST =
-  "rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-600 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-900";
-
 export function LexiconPage() {
   const [lexicons, setLexicons] = useState<Lexicon[]>([]);
   const [builtin, setBuiltin] = useState<BuiltinInfo | null>(null);
@@ -112,56 +105,50 @@ export function LexiconPage() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-5 py-7">
+      <header className="rule-double flex flex-wrap items-end justify-between gap-3 pb-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">词库管理</h1>
-          <p className="mt-1 text-sm text-zinc-500">
+          <p className="label-caps">Lexicons</p>
+          <h1 className="display mt-1 text-[24px]">词库管理</h1>
+          <p className="mt-1 max-w-[56ch] text-[12px] leading-relaxed text-ink-soft">
             自定义词库参与评分；内置词库可停用条目。改动即时生效，无需重启。
           </p>
         </div>
-        <Link href="/" className={BTN_GHOST}>
+        <Link href="/" className="btn btn-line">
           ← 回到编辑器
         </Link>
       </header>
 
-      {error && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-300">
-          {error}
-        </div>
-      )}
+      {error && <div className="alert alert-rose">{error}</div>}
 
       {loading ? (
-        <p className="py-8 text-center text-sm text-zinc-400">加载中…</p>
+        <p className="py-12 text-center text-[12px] text-ink-faint">加载中…</p>
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[300px_1fr]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
           {/* 左：词库列表 */}
           <aside className="flex flex-col gap-3">
-            <div className="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
-              <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                自定义词库（{lexicons.length}）
-              </h2>
+            <div className="sheet px-3 py-3">
+              <h2 className="label-caps mb-2">自定义词库（{lexicons.length}）</h2>
               {lexicons.length === 0 ? (
-                <p className="px-1 py-3 text-sm text-zinc-400">
+                <p className="py-2 text-[11.5px] leading-relaxed text-ink-faint">
                   还没有自定义词库。在下方新建一个。
                 </p>
               ) : (
-                <ul className="flex flex-col gap-1">
+                <ul className="flex flex-col">
                   {lexicons.map((lex) => (
-                    <li key={lex.id}>
+                    <li key={lex.id} className="border-t border-rule first:border-t-0">
                       <button
                         type="button"
                         onClick={() => setSelectedId(lex.id)}
-                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors ${
+                        aria-current={lex.id === selectedId || undefined}
+                        className={`flex w-full items-center gap-2 border-l-2 py-2 pl-2 text-left transition-colors ${
                           lex.id === selectedId
-                            ? "bg-zinc-100 dark:bg-zinc-900"
-                            : "hover:bg-zinc-50 dark:hover:bg-zinc-900/60"
+                            ? "border-l-vermilion bg-vermilion-wash/50"
+                            : "border-l-transparent hover:bg-paper-sunk/70"
                         }`}
                       >
-                        <span className="flex-1 truncate text-sm text-zinc-800 dark:text-zinc-200">
-                          {lex.name}
-                        </span>
-                        <span className="text-[11px] tabular-nums text-zinc-400">
+                        <span className="display flex-1 truncate text-[13px]">{lex.name}</span>
+                        <span className="num text-[10.5px] text-ink-faint">
                           {lex.terms.length}
                         </span>
                       </button>
@@ -203,8 +190,9 @@ export function LexiconPage() {
                 onError={setError}
               />
             ) : (
-              <div className="rounded-xl border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500 dark:border-zinc-700">
-                左侧选择一个词库，或新建一个
+              <div className="border border-dashed border-rule-strong px-6 py-12 text-center">
+                <p className="display text-[15px] text-ink-soft">左侧选择一个词库</p>
+                <p className="mt-1.5 text-[11.5px] text-ink-faint">或新建一个</p>
               </div>
             )}
           </section>
@@ -232,7 +220,7 @@ function CreateLexiconForm({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="mt-2 w-full rounded-lg border border-dashed border-zinc-300 py-2 text-xs text-zinc-500 transition-colors hover:border-zinc-400 hover:text-zinc-700 dark:border-zinc-700 dark:hover:border-zinc-600 dark:hover:text-zinc-300"
+        className="mt-2 w-full border border-dashed border-rule-strong py-1.5 text-[11px] text-ink-faint transition-colors hover:border-ink-soft hover:text-ink"
       >
         + 新建词库
       </button>
@@ -240,19 +228,23 @@ function CreateLexiconForm({
   }
 
   return (
-    <div className="mt-2 flex flex-col gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+    <div className="mt-2 flex flex-col gap-2 border-t border-rule pt-2.5">
       <input
         value={name}
         onChange={(e) => setName(e.target.value)}
         placeholder="词库名称，如「公司黑话」"
-        className={INPUT}
+        className="field py-1 text-[12px]"
         autoFocus
       />
-      <select value={lang} onChange={(e) => setLang(e.target.value)} className={INPUT}>
+      <select
+        value={lang}
+        onChange={(e) => setLang(e.target.value)}
+        className="field py-1 text-[12px]"
+      >
         <option value="zh">中文</option>
         <option value="en">英文</option>
       </select>
-      <div className="flex gap-2">
+      <div className="flex gap-1.5">
         <button
           type="button"
           disabled={!name.trim() || busy}
@@ -261,11 +253,11 @@ function CreateLexiconForm({
             setName("");
             setOpen(false);
           }}
-          className={`${BTN_PRIMARY} flex-1`}
+          className="btn btn-solid flex-1"
         >
           创建
         </button>
-        <button type="button" onClick={() => setOpen(false)} className={BTN_GHOST}>
+        <button type="button" onClick={() => setOpen(false)} className="btn btn-line">
           取消
         </button>
       </div>
@@ -287,19 +279,17 @@ function BuiltinPanel({
   const [input, setInput] = useState("");
 
   return (
-    <div className="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
-      <h2 className="mb-1 px-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-        内置词库
-      </h2>
-      <p className="mb-2 px-1 text-[11px] leading-4 text-zinc-400">
-        共 {info.total} 条。停用后该词不再扣分（对所有人生效）。
+    <div className="sheet px-3 py-3">
+      <h2 className="label-caps">内置词库</h2>
+      <p className="mt-1 mb-2 text-[10.5px] leading-snug text-ink-faint">
+        共 <span className="num">{info.total}</span> 条。停用后该词不再扣分（对所有人生效）。
       </p>
       <div className="flex gap-1.5">
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder="输入要停用的词"
-          className={`${INPUT} text-xs`}
+          className="field py-1 text-[11.5px]"
         />
         <button
           type="button"
@@ -308,16 +298,14 @@ function BuiltinPanel({
             await onChange([input.trim()], true);
             setInput("");
           }}
-          className="shrink-0 rounded-lg border border-zinc-300 px-2 text-xs text-zinc-600 transition-colors hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-900"
+          className="btn btn-line shrink-0 py-1"
         >
           停用
         </button>
       </div>
       {info.disabled.length > 0 && (
         <div className="mt-2 flex flex-col gap-1">
-          <span className="px-1 text-[11px] text-zinc-500">
-            已停用 {info.disabled.length} 条：
-          </span>
+          <span className="text-[10.5px] text-ink-faint">已停用 {info.disabled.length} 条：</span>
           <div className="flex max-h-32 flex-wrap gap-1 overflow-y-auto">
             {info.disabled.map((t) => (
               <button
@@ -326,7 +314,7 @@ function BuiltinPanel({
                 title="点击恢复"
                 disabled={busy}
                 onClick={() => void onChange([t], false)}
-                className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-600 transition-colors hover:bg-rose-100 hover:text-rose-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:bg-rose-950 dark:hover:text-rose-300"
+                className="border border-rule-strong px-1 py-px text-[10.5px] text-ink-soft transition-colors hover:border-rose hover:text-rose"
               >
                 {t} ✕
               </button>
@@ -395,28 +383,42 @@ function LexiconDetail({
   };
 
   return (
-    <div className="flex flex-col gap-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+    <div className="sheet flex flex-col gap-4 px-5 py-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">{lex.name}</h2>
-          <p className="text-xs text-zinc-500">
-            {lex.lang === "zh" ? "中文" : "英文"} · {lex.terms.length} 条词条
+          <h2 className="display text-[19px]">{lex.name}</h2>
+          <p className="mt-0.5 text-[11px] text-ink-faint">
+            {lex.lang === "zh" ? "中文" : "英文"} · <span className="num">{lex.terms.length}</span>{" "}
+            条词条
+            {lex.description ? ` · ${lex.description}` : ""}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => setMetaOpen((v) => !v)} className={BTN_GHOST}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setMetaOpen((v) => !v)}
+            className="btn btn-line py-1"
+          >
             {metaOpen ? "收起编辑" : "编辑信息"}
           </button>
-          <button type="button" onClick={() => void handleExport("csv")} className={BTN_GHOST}>
+          <button
+            type="button"
+            onClick={() => void handleExport("csv")}
+            className="btn btn-line py-1"
+          >
             导出 CSV
           </button>
-          <button type="button" onClick={() => void handleExport("json")} className={BTN_GHOST}>
+          <button
+            type="button"
+            onClick={() => void handleExport("json")}
+            className="btn btn-line py-1"
+          >
             导出 JSON
           </button>
           <button
             type="button"
             onClick={() => setImportOpen((v) => !v)}
-            className={BTN_GHOST}
+            className="btn btn-line py-1"
           >
             导入
           </button>
@@ -424,7 +426,7 @@ function LexiconDetail({
             type="button"
             disabled={busy}
             onClick={() => void onDelete(lex)}
-            className="rounded-lg border border-rose-300 px-3 py-2 text-sm text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 dark:border-rose-800 dark:text-rose-400 dark:hover:bg-rose-950"
+            className="btn btn-danger ml-1 py-1"
           >
             删除词库
           </button>
@@ -446,12 +448,12 @@ function LexiconDetail({
 
       {/* 导入区 */}
       {importOpen && (
-        <div className="flex flex-col gap-2 rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
+        <div className="flex flex-col gap-2 border border-rule bg-paper-sunk/60 px-3 py-3">
           <div className="flex items-center gap-2">
             <select
               value={importFormat}
               onChange={(e) => setImportFormat(e.target.value as "csv" | "json")}
-              className={`${INPUT} w-auto text-xs`}
+              className="field w-auto py-1 text-[11.5px]"
             >
               <option value="csv">CSV</option>
               <option value="json">JSON</option>
@@ -465,7 +467,7 @@ function LexiconDetail({
                 if (!f) return;
                 setImportText(await f.text());
               }}
-              className="flex-1 text-xs text-zinc-500 file:mr-2 file:rounded file:border-0 file:bg-zinc-200 file:px-2 file:py-1 file:text-xs dark:file:bg-zinc-800"
+              className="flex-1 text-[11px] text-ink-faint file:mr-2 file:border-0 file:bg-paper-sunk file:px-2 file:py-1 file:text-[11px] file:text-ink-soft"
             />
           </div>
           <textarea
@@ -477,9 +479,9 @@ function LexiconDetail({
                 ? "term,layer,match_mode,weight,replacement\n抓手,cliches,exact,1.0,\n闭环,cliches,exact,,说清楚结果"
                 : '{"terms": [{"term": "抓手", "layer": "cliches"}]}'
             }
-            className={`${INPUT} font-mono text-xs`}
+            className="field font-mono text-[11.5px] leading-relaxed"
           />
-          <div className="flex gap-2">
+          <div className="flex gap-1.5">
             <button
               type="button"
               disabled={!importText.trim() || busy}
@@ -493,11 +495,11 @@ function LexiconDetail({
                   onError(err instanceof Error ? err.message : String(err));
                 }
               }}
-              className={BTN_PRIMARY}
+              className="btn btn-solid py-1"
             >
               确认导入
             </button>
-            <button type="button" onClick={() => setImportOpen(false)} className={BTN_GHOST}>
+            <button type="button" onClick={() => setImportOpen(false)} className="btn btn-line py-1">
               取消
             </button>
           </div>
@@ -505,9 +507,9 @@ function LexiconDetail({
       )}
 
       {/* 新增词条 */}
-      <div className="flex flex-wrap items-end gap-2 border-t border-zinc-200 pt-4 dark:border-zinc-800">
-        <label className="flex min-w-[160px] flex-1 flex-col gap-1">
-          <span className="text-[11px] text-zinc-500">词条</span>
+      <div className="flex flex-wrap items-end gap-2 border-t border-rule pt-3">
+        <label className="flex min-w-[180px] flex-1 flex-col gap-1">
+          <span className="label-caps">词条</span>
           <input
             value={term}
             onChange={(e) => setTerm(e.target.value)}
@@ -515,15 +517,15 @@ function LexiconDetail({
               if (e.key === "Enter") void handleAdd();
             }}
             placeholder="如：抓手 / 赋能.{0,6}生态"
-            className={`${INPUT} text-xs`}
+            className="field py-1 font-mono text-[12px]"
           />
         </label>
         <label className="flex flex-col gap-1">
-          <span className="text-[11px] text-zinc-500">检测层</span>
+          <span className="label-caps">检测层</span>
           <select
             value={layer}
             onChange={(e) => setLayer(e.target.value)}
-            className={`${INPUT} w-auto text-xs`}
+            className="field w-auto py-1 text-[11.5px]"
           >
             {Object.entries(LAYER_LABEL).map(([k, v]) => (
               <option key={k} value={k}>
@@ -533,11 +535,11 @@ function LexiconDetail({
           </select>
         </label>
         <label className="flex flex-col gap-1">
-          <span className="text-[11px] text-zinc-500">匹配</span>
+          <span className="label-caps">匹配</span>
           <select
             value={mode}
             onChange={(e) => setMode(e.target.value as MatchMode)}
-            className={`${INPUT} w-auto text-xs`}
+            className="field w-auto py-1 text-[11.5px]"
           >
             {Object.entries(MODE_LABEL).map(([k, v]) => (
               <option key={k} value={k}>
@@ -550,7 +552,7 @@ function LexiconDetail({
           type="button"
           disabled={!term.trim() || adding}
           onClick={() => void handleAdd()}
-          className={BTN_PRIMARY}
+          className="btn btn-solid"
         >
           {adding ? "添加中…" : "添加"}
         </button>
@@ -558,23 +560,23 @@ function LexiconDetail({
 
       {/* 词条列表 */}
       {lex.terms.length === 0 ? (
-        <p className="py-6 text-center text-sm text-zinc-400">
+        <p className="py-8 text-center text-[11.5px] text-ink-faint">
           还没有词条。用上方表单添加，或导入 CSV/JSON。
         </p>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-zinc-50 text-zinc-500 dark:bg-zinc-900">
+        <div className="overflow-x-auto border border-rule">
+          <table className="tbl min-w-[620px]">
+            <thead>
               <tr>
-                <th className="px-3 py-2 font-medium">词条</th>
-                <th className="px-3 py-2 font-medium">检测层</th>
-                <th className="px-3 py-2 font-medium">匹配</th>
-                <th className="px-3 py-2 font-medium">权重</th>
-                <th className="px-3 py-2 font-medium">建议</th>
-                <th className="px-3 py-2" />
+                <th>词条</th>
+                <th className="w-[104px]">检测层</th>
+                <th className="w-[64px]">匹配</th>
+                <th className="w-[56px] text-right">权重</th>
+                <th>建议</th>
+                <th className="w-[52px]" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+            <tbody>
               {lex.terms.map((t) => (
                 <TermRow
                   key={t.id}
@@ -632,23 +634,23 @@ function MetaEditor({
   };
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
+    <div className="flex flex-col gap-2 border border-rule bg-paper-sunk/60 px-3 py-3">
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex min-w-[180px] flex-1 flex-col gap-1">
-          <span className="text-[11px] text-zinc-500">名称</span>
+          <span className="label-caps">名称</span>
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={120}
-            className={`${INPUT} text-xs`}
+            className="field py-1 text-[12px]"
           />
         </label>
         <label className="flex flex-col gap-1">
-          <span className="text-[11px] text-zinc-500">语言</span>
+          <span className="label-caps">语言</span>
           <select
             value={lang}
             onChange={(e) => setLang(e.target.value)}
-            className={`${INPUT} w-auto text-xs`}
+            className="field w-auto py-1 text-[11.5px]"
           >
             <option value="zh">中文</option>
             <option value="en">英文</option>
@@ -658,18 +660,18 @@ function MetaEditor({
           type="button"
           disabled={!dirty || !name.trim() || saving || busy}
           onClick={() => void handleSave()}
-          className={BTN_PRIMARY}
+          className="btn btn-solid"
         >
           {saving ? "保存中…" : "保存"}
         </button>
       </div>
       <label className="flex flex-col gap-1">
-        <span className="text-[11px] text-zinc-500">描述（可选）</span>
+        <span className="label-caps">描述（可选）</span>
         <input
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder="这个词库用来抓什么，如「公司内部黑话」"
-          className={`${INPUT} text-xs`}
+          className="field py-1 text-[12px]"
         />
       </label>
     </div>
@@ -688,15 +690,15 @@ function TermRow({
   onError: (msg: string) => void;
 }) {
   return (
-    <tr className="hover:bg-zinc-50 dark:hover:bg-zinc-900/50">
-      <td className="px-3 py-2 font-mono text-zinc-800 dark:text-zinc-200">{term.term}</td>
-      <td className="px-3 py-2 text-zinc-500">{LAYER_LABEL[term.layer] ?? term.layer}</td>
-      <td className="px-3 py-2 text-zinc-500">{MODE_LABEL[term.match_mode]}</td>
-      <td className="px-3 py-2 tabular-nums text-zinc-500">{term.weight}</td>
-      <td className="max-w-[180px] truncate px-3 py-2 text-zinc-400">
+    <tr>
+      <td className="font-mono text-[11.5px] text-ink">{term.term}</td>
+      <td className="text-[11px] text-ink-faint">{LAYER_LABEL[term.layer] ?? term.layer}</td>
+      <td className="text-[11px] text-ink-faint">{MODE_LABEL[term.match_mode]}</td>
+      <td className="num text-right text-[11px] text-ink-faint">{term.weight}</td>
+      <td className="max-w-[200px] truncate text-[11px] text-ink-faint">
         {term.replacement || "—"}
       </td>
-      <td className="px-3 py-2 text-right">
+      <td className="text-right">
         <button
           type="button"
           onClick={async () => {
@@ -707,7 +709,7 @@ function TermRow({
               onError(err instanceof Error ? err.message : String(err));
             }
           }}
-          className="text-zinc-400 transition-colors hover:text-rose-600 dark:hover:text-rose-400"
+          className="border-b border-dotted border-rose/50 text-[10.5px] text-rose hover:border-rose"
           title="删除该词条"
         >
           删除

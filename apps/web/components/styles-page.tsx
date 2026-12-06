@@ -22,15 +22,6 @@ import {
 } from "@/lib/styles";
 import type { StyleOut } from "@/lib/types";
 
-const INPUT =
-  "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-800 outline-none transition-colors focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:focus:border-zinc-400";
-const BTN_PRIMARY =
-  "rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300";
-const BTN_GHOST =
-  "rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-600 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-900";
-const BTN_DANGER =
-  "rounded-lg border border-rose-300 px-3 py-2 text-sm text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 dark:border-rose-900 dark:text-rose-400 dark:hover:bg-rose-950";
-
 const EMPTY_FORM: StyleFormValues = { name: "", description: "", prompt: "" };
 
 export function StylesPage() {
@@ -90,9 +81,7 @@ export function StylesPage() {
     setNotice(null);
     try {
       const payload = toStylePayload(form);
-      const saved = editingId
-        ? await updateStyle(editingId, payload)
-        : await createStyle(payload);
+      const saved = editingId ? await updateStyle(editingId, payload) : await createStyle(payload);
       const list = await fetchStyles();
       setStyles(list);
       setEditingId(saved.id);
@@ -130,91 +119,75 @@ export function StylesPage() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-5 py-7">
+      <header className="rule-double flex flex-wrap items-end justify-between gap-3 pb-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">风格管理</h1>
-          <p className="mt-1 text-sm text-zinc-500">
+          <p className="label-caps">Styles</p>
+          <h1 className="display mt-1 text-[24px]">风格管理</h1>
+          <p className="mt-1 max-w-[52ch] text-[12px] leading-relaxed text-ink-soft">
             自定义风格 = 一段改写指令。保存后出现在工作台顶部，可与内置风格一起并行改写。
           </p>
         </div>
-        <Link href="/" className={BTN_GHOST}>
+        <Link href="/" className="btn btn-line">
           ← 回到编辑器
         </Link>
       </header>
 
-      {error && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-300">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">
-          {notice}
-        </div>
-      )}
+      {error && <div className="alert alert-rose">{error}</div>}
+      {notice && <div className="alert alert-moss">{notice}</div>}
 
       {loading ? (
-        <p className="py-8 text-center text-sm text-zinc-400">加载中…</p>
+        <p className="py-12 text-center text-[12px] text-ink-faint">加载中…</p>
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_1fr]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
           {/* 左：内置（只读）+ 自定义列表 */}
           <aside className="flex flex-col gap-3">
-            <section className="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
-              <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                内置风格（{builtin.length}）· 只读
-              </h2>
-              <ul className="flex flex-col gap-1">
+            <section className="sheet px-3 py-3">
+              <h2 className="label-caps mb-2">内置风格（{builtin.length}）· 只读</h2>
+              <ul className="flex flex-col">
                 {builtin.map((s) => (
-                  <li key={s.id} className="rounded-lg px-2 py-2">
-                    <div className="flex items-center gap-2">
-                      <span className="flex-1 truncate text-sm text-zinc-800 dark:text-zinc-200">
-                        {s.name}
-                      </span>
-                      <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400">
-                        {s.id}
-                      </code>
+                  <li key={s.id} className="border-t border-rule py-2 first:border-t-0 first:pt-0">
+                    <div className="flex items-baseline gap-2">
+                      <span className="display flex-1 truncate text-[13.5px]">{s.name}</span>
+                      <code className="font-mono text-[10px] text-ink-faint">{s.id}</code>
                     </div>
-                    <p className="mt-0.5 text-xs text-zinc-500">{s.description}</p>
+                    <p className="mt-0.5 text-[11px] leading-snug text-ink-faint">{s.description}</p>
                   </li>
                 ))}
               </ul>
             </section>
 
-            <section className="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
-              <div className="mb-2 flex items-center justify-between px-1">
-                <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                  自定义风格（{custom.length}）
-                </h2>
+            <section className="sheet px-3 py-3">
+              <div className="mb-2 flex items-baseline justify-between">
+                <h2 className="label-caps">自定义风格（{custom.length}）</h2>
                 <button
                   type="button"
                   onClick={resetForm}
-                  className="text-xs text-zinc-500 underline underline-offset-2 hover:text-zinc-700 dark:hover:text-zinc-300"
+                  className="text-[11px] text-ink-soft underline decoration-dotted underline-offset-2 hover:text-vermilion"
                 >
                   新建
                 </button>
               </div>
               {custom.length === 0 ? (
-                <p className="px-2 py-3 text-sm text-zinc-400">
+                <p className="py-3 text-[11.5px] leading-relaxed text-ink-faint">
                   还没有自定义风格。用右侧表单创建第一个。
                 </p>
               ) : (
-                <ul className="flex flex-col gap-1">
+                <ul className="flex flex-col">
                   {custom.map((s) => (
-                    <li key={s.id}>
+                    <li key={s.id} className="border-t border-rule first:border-t-0">
                       <button
                         type="button"
                         onClick={() => selectCustom(s)}
-                        className={`flex w-full flex-col gap-0.5 rounded-lg px-2 py-2 text-left transition-colors ${
+                        aria-current={s.id === editingId || undefined}
+                        className={`flex w-full flex-col gap-0.5 border-l-2 py-2 pl-2 text-left transition-colors ${
                           s.id === editingId
-                            ? "bg-zinc-100 dark:bg-zinc-900"
-                            : "hover:bg-zinc-50 dark:hover:bg-zinc-900/60"
+                            ? "border-l-vermilion bg-vermilion-wash/50"
+                            : "border-l-transparent hover:bg-paper-sunk/70"
                         }`}
                       >
-                        <span className="truncate text-sm text-zinc-800 dark:text-zinc-200">
-                          {s.name}
-                        </span>
-                        <span className="truncate text-xs text-zinc-500">
+                        <span className="display truncate text-[13px]">{s.name}</span>
+                        <span className="truncate text-[11px] text-ink-faint">
                           {s.description || "（无描述）"}
                         </span>
                       </button>
@@ -226,77 +199,71 @@ export function StylesPage() {
           </aside>
 
           {/* 右：新建/编辑表单 */}
-          <section className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
-            <h2 className="text-base font-semibold text-zinc-800 dark:text-zinc-200">
+          <section className="sheet px-5 py-5">
+            <h2 className="display text-[16px]">
               {editingId ? "编辑自定义风格" : "新建自定义风格"}
             </h2>
-            <p className="mt-1 text-xs text-zinc-500">
+            <p className="mt-1 text-[11.5px] leading-relaxed text-ink-faint">
               指令会拼进改写的 system prompt。写清「保留什么、删掉什么、句子多长」比抽象形容词有效。
             </p>
 
-            <div className="mt-4 flex flex-col gap-4">
+            <div className="mt-5 flex flex-col gap-4">
               <label className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                  名称（最多 {STYLE_NAME_MAX} 字）
-                </span>
+                <span className="label-caps">名称（最多 {STYLE_NAME_MAX} 字）</span>
                 <input
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   maxLength={STYLE_NAME_MAX}
                   placeholder="例如：周报体"
-                  className={INPUT}
+                  className="field"
                 />
               </label>
 
               <label className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                  一句话描述（最多 {STYLE_DESC_MAX} 字，选填）
-                </span>
+                <span className="label-caps">一句话描述（最多 {STYLE_DESC_MAX} 字，选填）</span>
                 <input
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
                   maxLength={STYLE_DESC_MAX}
                   placeholder="例如：结论先行，短句，不要客套"
-                  className={INPUT}
+                  className="field"
                 />
               </label>
 
               <label className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                  风格指令（最多 {STYLE_PROMPT_MAX} 字）
-                </span>
+                <span className="label-caps">风格指令（最多 {STYLE_PROMPT_MAX} 字）</span>
                 <textarea
                   value={form.prompt}
                   onChange={(e) => setForm({ ...form, prompt: e.target.value })}
                   maxLength={STYLE_PROMPT_MAX}
                   rows={8}
                   placeholder="例如：每段不超过三句，先给结论再给依据；删掉“首先/其次/最后”这类过渡词；保留原文的数字与专有名词。"
-                  className={`${INPUT} resize-y font-mono leading-relaxed`}
+                  className="field resize-y font-serif text-[13px] leading-[1.75]"
                 />
-                <span className="text-right text-[11px] text-zinc-400">
+                <span className="num text-right text-[10.5px] text-ink-faint">
                   {form.prompt.length} / {STYLE_PROMPT_MAX}
                 </span>
               </label>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 border-t border-rule pt-3">
                 <button
                   type="button"
                   onClick={() => void handleSave()}
                   disabled={busy}
-                  className={BTN_PRIMARY}
+                  className="btn btn-solid"
                 >
                   {busy ? "保存中…" : editingId ? "保存修改" : "创建风格"}
                 </button>
                 {editingId && (
                   <>
-                    <button type="button" onClick={resetForm} className={BTN_GHOST}>
+                    <button type="button" onClick={resetForm} className="btn btn-line">
                       取消编辑
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleDelete()}
                       disabled={busy}
-                      className={BTN_DANGER}
+                      className="btn btn-danger ml-auto"
                     >
                       删除
                     </button>

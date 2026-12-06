@@ -1,30 +1,524 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/* ==========================================================================
+   设计令牌：红笔 · 纸稿
+   --------------------------------------------------------------------------
+   这个产品是「去掉 AI 味」，界面本身就不该长成通用 SaaS 的灰白圆角。
+   暖纸底 + 墨色字 + 朱红校对标色；宋体承担标题与数字（有真衬线，
+   中文不会退成系统默认），无衬线只做正文。
+   ========================================================================== */
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans:
-    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
-    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC",
-    sans-serif;
-  --font-mono:
-    ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+:root {
+  --paper: #faf6ee;
+  --paper-raised: #fffdf8;
+  --paper-sunk: #f2ebdd;
+  --ink: #1c1917;
+  --ink-soft: #57534e;
+  --ink-faint: #8b8378;
+  --rule: #e3dac8;
+  --rule-strong: #cfc3aa;
+
+  --vermilion: #b3371f;
+  --vermilion-ink: #8c2a16;
+  --vermilion-wash: #f4ded7;
+
+  --moss: #4f6b4a;
+  --moss-wash: #e5ecdf;
+  --amber: #8a6109;
+  --amber-wash: #f6ecd4;
+  --sky: #2b5875;
+  --sky-wash: #dfe9f0;
+  --rose: #a12a2a;
+  --rose-wash: #f7dfdd;
+
+  --shadow-sheet: 0 1px 0 rgba(28, 25, 23, 0.04), 0 8px 24px -18px rgba(28, 25, 23, 0.35);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --paper: #131110;
+    --paper-raised: #1b1815;
+    --paper-sunk: #0d0b0a;
+    --ink: #ece4d6;
+    --ink-soft: #b3a897;
+    --ink-faint: #7d7364;
+    --rule: #2c2722;
+    --rule-strong: #443c33;
+
+    --vermilion: #e37655;
+    --vermilion-ink: #f0916f;
+    --vermilion-wash: #3a211a;
+
+    --moss: #93b787;
+    --moss-wash: #1d2a1a;
+    --amber: #d6a751;
+    --amber-wash: #2d2413;
+    --sky: #85b4d0;
+    --sky-wash: #16252e;
+    --rose: #e29090;
+    --rose-wash: #33191a;
+
+    --shadow-sheet: none;
   }
 }
 
+@theme inline {
+  --color-paper: var(--paper);
+  --color-paper-raised: var(--paper-raised);
+  --color-paper-sunk: var(--paper-sunk);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-faint: var(--ink-faint);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-vermilion: var(--vermilion);
+  --color-vermilion-ink: var(--vermilion-ink);
+  --color-vermilion-wash: var(--vermilion-wash);
+  --color-moss: var(--moss);
+  --color-moss-wash: var(--moss-wash);
+  --color-amber: var(--amber);
+  --color-amber-wash: var(--amber-wash);
+  --color-sky: var(--sky);
+  --color-sky-wash: var(--sky-wash);
+  --color-rose: var(--rose);
+  --color-rose-wash: var(--rose-wash);
+
+  /* 宋体栈：中文有真衬线，拉丁回落到 Times，不会退成系统默认 */
+  --font-serif:
+    "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "Source Han Serif CN", STSong,
+    SimSun, "Times New Roman", Georgia, serif;
+  --font-sans:
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", -apple-system,
+    "Segoe UI", Roboto, sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+/* ==========================================================================
+   基础
+   ========================================================================== */
+
+html {
+  background-color: var(--paper);
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background-color: var(--paper);
+  color: var(--ink);
   font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "kern" 1;
+}
+
+::selection {
+  background-color: var(--vermilion-wash);
+  color: var(--vermilion-ink);
+}
+
+*:focus-visible {
+  outline: 2px solid var(--vermilion);
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule-strong) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: var(--rule-strong);
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ==========================================================================
+   组件类
+   --------------------------------------------------------------------------
+   必须待在 @layer components 里：Tailwind v4 把工具类放进 @layer utilities，
+   而**无层**的 CSS 在层叠顺序上永远压过任何带层的规则。组件类一旦裸写在
+   顶层，`<select className="field w-[150px]">` 的 w-[150px] 会被
+   `.field { width: 100% }` 吃掉——实测把顶栏主按钮挤出屏幕 400px。
+   ========================================================================== */
+
+@layer components {
+  /* 纸面 */
+  .sheet {
+    position: relative;
+    background-color: var(--paper-raised);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    box-shadow: var(--shadow-sheet);
+  }
+
+  /* 极细纸纹：只加一层噪声，不做渐变，避免看起来像 AI 图 */
+  .sheet::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0.028;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  .rule-dashed {
+    height: 0;
+    border-top: 1px dashed var(--rule-strong);
+  }
+
+  /* 页眉下方的双线：老式单据/报刊的分隔 */
+  .rule-double {
+    border-bottom: 3px double var(--rule-strong);
+  }
+
+  /* ---- 排版 ---- */
+
+  .label-caps {
+    font-family: var(--font-serif);
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+  }
+
+  .display {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+  }
+
+  .num {
+    font-family: var(--font-serif);
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: 0.01em;
+  }
+
+  /* 印章：档位徽标。旋转 + 内描边做出压印感 */
+  .seal {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1px 8px;
+    border: 1.5px solid currentColor;
+    border-radius: 2px;
+    font-family: var(--font-serif);
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    transform: rotate(-2.5deg);
+    box-shadow: inset 0 0 0 2px var(--paper-raised);
+  }
+
+  /* 马克笔划线：finding 的默认态，比实心底色更像人手划的 */
+  .marker {
+    border-radius: 1px;
+    background-image: linear-gradient(
+      to top,
+      color-mix(in srgb, currentColor 32%, transparent) 0%,
+      color-mix(in srgb, currentColor 32%, transparent) 50%,
+      transparent 50%
+    );
+  }
+
+  /* 原文高亮：overlay 层的 <mark> 只画底色，文字透明由 textarea 盖住。
+     颜色走 token，深色模式下会自动换到低饱和一档。 */
+  .hl-high {
+    background-color: color-mix(in srgb, var(--rose) 30%, transparent);
+  }
+  .hl-mid {
+    background-color: color-mix(in srgb, var(--amber) 30%, transparent);
+  }
+  .hl-low {
+    background-color: color-mix(in srgb, var(--sky) 26%, transparent);
+  }
+  .hl-on.hl-high {
+    box-shadow: inset 0 0 0 2px var(--rose);
+  }
+  .hl-on.hl-mid {
+    box-shadow: inset 0 0 0 2px var(--amber);
+  }
+  .hl-on.hl-low {
+    box-shadow: inset 0 0 0 2px var(--sky);
+  }
+
+  /* ---- 控件 ---- */
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 0.4rem 0.75rem;
+    border-radius: 2px;
+    border: 1px solid transparent;
+    font-size: 13px;
+    line-height: 1.4;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      color 0.15s ease;
+  }
+
+  .btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.42;
+  }
+
+  .btn-solid {
+    background-color: var(--ink);
+    color: var(--paper-raised);
+    border-color: var(--ink);
+  }
+  .btn-solid:hover:not(:disabled) {
+    background-color: var(--vermilion-ink);
+    border-color: var(--vermilion-ink);
+  }
+
+  .btn-line {
+    background-color: transparent;
+    border-color: var(--rule-strong);
+    color: var(--ink-soft);
+  }
+  .btn-line:hover:not(:disabled) {
+    border-color: var(--ink-faint);
+    color: var(--ink);
+    background-color: var(--paper-sunk);
+  }
+
+  .btn-danger {
+    background-color: transparent;
+    border-color: color-mix(in srgb, var(--rose) 55%, var(--rule));
+    color: var(--rose);
+  }
+  .btn-danger:hover:not(:disabled) {
+    background-color: var(--rose-wash);
+  }
+
+  .field {
+    width: 100%;
+    padding: 0.45rem 0.65rem;
+    border-radius: 2px;
+    border: 1px solid var(--rule-strong);
+    background-color: var(--paper-raised);
+    color: var(--ink);
+    font-size: 13px;
+    line-height: 1.5;
+    transition: border-color 0.15s ease;
+  }
+  .field:focus {
+    border-color: var(--vermilion);
+    outline: none;
+  }
+  .field::placeholder {
+    color: var(--ink-faint);
+  }
+
+  select.field {
+    cursor: pointer;
+  }
+
+  /* 风格/词库胶囊：方角、细边，像标签纸而不是气泡 */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.2rem 0.6rem;
+    border: 1px solid var(--rule-strong);
+    border-radius: 2px;
+    background-color: transparent;
+    color: var(--ink-soft);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      color 0.15s ease;
+  }
+
+  .chip:hover:not(:disabled) {
+    border-color: var(--ink-faint);
+    color: var(--ink);
+  }
+
+  .chip[aria-pressed="true"] {
+    background-color: var(--ink);
+    border-color: var(--ink);
+    color: var(--paper-raised);
+    font-weight: 500;
+  }
+
+  .chip[data-tone="alt"][aria-pressed="true"] {
+    background-color: var(--vermilion);
+    border-color: var(--vermilion);
+    color: #fffaf5;
+  }
+
+  .chip[aria-disabled="true"] {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
+
+  /* ---- 提示条 ---- */
+
+  .alert {
+    padding: 0.6rem 0.85rem;
+    border-radius: 2px;
+    border: 1px solid;
+    border-left-width: 3px;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .alert-rose {
+    border-color: color-mix(in srgb, var(--rose) 45%, var(--rule));
+    background-color: var(--rose-wash);
+    color: var(--rose);
+  }
+
+  .alert-moss {
+    border-color: color-mix(in srgb, var(--moss) 45%, var(--rule));
+    background-color: var(--moss-wash);
+    color: var(--moss);
+  }
+
+  .alert-sky {
+    border-color: color-mix(in srgb, var(--sky) 45%, var(--rule));
+    background-color: var(--sky-wash);
+    color: var(--sky);
+  }
+
+  .alert-amber {
+    border-color: color-mix(in srgb, var(--amber) 45%, var(--rule));
+    background-color: var(--amber-wash);
+    color: var(--amber);
+  }
+
+  /* ---- 表格 ---- */
+
+  .tbl {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 13px;
+  }
+
+  .tbl thead th {
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--rule-strong);
+    background-color: transparent;
+    font-family: var(--font-serif);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    white-space: nowrap;
+  }
+
+  .tbl tbody td {
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--rule);
+    vertical-align: top;
+  }
+
+  .tbl tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  .tbl tbody tr:hover {
+    background-color: color-mix(in srgb, var(--paper-sunk) 60%, transparent);
+  }
+
+  /* ---- 动效类 ---- */
+
+  .animate-rise {
+    animation: rise 0.42s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  }
+
+  .animate-seal {
+    animation: ink-in 0.5s cubic-bezier(0.22, 1.2, 0.36, 1) both;
+  }
+
+  .bar-fill {
+    transform-origin: left center;
+    animation: draw-bar 0.65s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  }
+
+  .breathe {
+    animation: breathe 1.6s ease-in-out infinite;
+  }
+}
+
+/* `.seal` 的内描边在深色模式下要换底色（不能在 @layer 里再开媒体查询后重复定义，
+   放外面保持与 token 同一层级） */
+@media (prefers-color-scheme: dark) {
+  .seal {
+    box-shadow: inset 0 0 0 2px var(--paper);
+  }
+}
+
+/* ==========================================================================
+   动效
+   ========================================================================== */
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes draw-bar {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes ink-in {
+  from {
+    opacity: 0;
+    transform: rotate(-2.5deg) scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(-2.5deg) scale(1);
+  }
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise,
+  .animate-seal,
+  .bar-fill,
+  .breathe {
+    animation: none;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
 }

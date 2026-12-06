@@ -1,45 +1,26 @@
 "use client";
 
 /**
- * 评分面板（docs §10.1）：总分环 + 八维条 + findings 列表。
+ * 评分面板（docs §10.1）：总分 + 八维刻度 + findings 列表。
  * 反向维度（vagueness/personal）以 ↻ 标注，分数含义与正向相反（越高越"缺人味"）。
+ *
+ * 视觉语言：这是一张「校对单」——总分是宋体大号数字，档位是一枚朱红印章，
+ * 八维用刻度尺而不是圆角进度条（圆角条是仪表盘，刻度才算量过的痕迹）。
  */
 
 import type { AnalysisResult, Band, Finding, Severity } from "@/lib/types";
 
-const BAND_COLOR: Record<Band, { ring: string; text: string; badge: string }> = {
-  natural: {
-    ring: "stroke-emerald-500",
-    text: "text-emerald-600 dark:text-emerald-400",
-    badge: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
-  },
-  mild: {
-    ring: "stroke-lime-500",
-    text: "text-lime-600 dark:text-lime-400",
-    badge: "bg-lime-100 text-lime-700 dark:bg-lime-950 dark:text-lime-300",
-  },
-  obvious: {
-    ring: "stroke-orange-500",
-    text: "text-orange-600 dark:text-orange-400",
-    badge: "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300",
-  },
-  heavy: {
-    ring: "stroke-rose-500",
-    text: "text-rose-600 dark:text-rose-400",
-    badge: "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
-  },
+const BAND_TONE: Record<Band, { text: string; seal: string; tick: string }> = {
+  natural: { text: "text-moss", seal: "text-moss", tick: "bg-moss" },
+  mild: { text: "text-amber", seal: "text-amber", tick: "bg-amber" },
+  obvious: { text: "text-vermilion", seal: "text-vermilion", tick: "bg-vermilion" },
+  heavy: { text: "text-rose", seal: "text-rose", tick: "bg-rose" },
 };
 
-const SEV_DOT: Record<Severity, string> = {
-  high: "bg-rose-500",
-  mid: "bg-amber-500",
-  low: "bg-sky-500",
-};
-
-const SEV_LABEL: Record<Severity, string> = {
-  high: "高",
-  mid: "中",
-  low: "低",
+const SEV_TONE: Record<Severity, { dot: string; label: string; wash: string }> = {
+  high: { dot: "bg-rose", label: "高", wash: "text-rose" },
+  mid: { dot: "bg-amber", label: "中", wash: "text-amber" },
+  low: { dot: "bg-sky", label: "低", wash: "text-sky" },
 };
 
 const DIM_ORDER = [
@@ -53,48 +34,36 @@ const DIM_ORDER = [
   "personal",
 ] as const;
 
+/** 刻度格数：20 格 × 5 分，读起来像尺子上的小刻度 */
+const TICKS = 20;
+
 function findingKey(f: Finding): string {
   return `${f.start}:${f.end}`;
 }
 
-function ScoreRing({ score, band }: { score: number; band: Band }) {
-  const R = 52;
-  const C = 2 * Math.PI * R;
-  const color = BAND_COLOR[band];
+/** 一维的刻度尺：填充格数 = round(score/5) */
+function Gauge({ score, tone }: { score: number; tone: string }) {
+  const filled = Math.round((Math.min(100, Math.max(0, score)) / 100) * TICKS);
   return (
-    <div className="relative h-32 w-32 shrink-0">
-      <svg viewBox="0 0 128 128" className="h-full w-full -rotate-90">
-        <circle
-          cx="64"
-          cy="64"
-          r={R}
-          fill="none"
-          strokeWidth="10"
-          className="stroke-zinc-200 dark:stroke-zinc-800"
-        />
-        <circle
-          cx="64"
-          cy="64"
-          r={R}
-          fill="none"
-          strokeWidth="10"
-          strokeLinecap="round"
-          strokeDasharray={C}
-          strokeDashoffset={C * (1 - score / 100)}
-          className={`${color.ring} transition-[stroke-dashoffset] duration-500`}
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
+    <div className="flex items-center gap-[2px]" aria-hidden>
+      {Array.from({ length: TICKS }, (_, i) => (
         <span
-          data-testid="score-value"
-          className={`text-3xl font-semibold tabular-nums ${color.text}`}
-        >
-          {score}
-        </span>
-        <span className="text-[11px] text-zinc-500">AI 味</span>
-      </div>
+          key={i}
+          className={`h-[7px] flex-1 rounded-[1px] transition-colors ${
+            i < filled ? tone : "bg-rule"
+          }`}
+        />
+      ))}
     </div>
   );
+}
+
+/** 分数 → 刻度颜色（与总分档位同色系，便于一眼看出哪个维度在拖后腿） */
+function dimTone(score: number): string {
+  if (score >= 75) return "bg-rose";
+  if (score >= 50) return "bg-vermilion";
+  if (score >= 25) return "bg-amber";
+  return "bg-moss";
 }
 
 export interface ScorePanelProps {
@@ -113,144 +82,136 @@ export function ScorePanel({
   onFindingClick,
 }: ScorePanelProps) {
   if (error) {
-    return (
-      <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-300">
-        评分失败：{error}
-      </div>
-    );
+    return <div className="alert alert-rose">评分失败：{error}</div>;
   }
   if (!result) {
     return (
       <div
         data-testid="score-empty"
-        className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500 dark:border-zinc-700"
+        className="flex flex-col items-center gap-2 px-4 py-10 text-center"
       >
-        {loading ? "分析中…" : "粘贴文本后自动评分（纯本地，不上传原文）"}
+        <span className={`text-4xl leading-none text-ink-faint ${loading ? "breathe" : ""}`}>
+          —
+        </span>
+        <p className="text-xs leading-relaxed text-ink-faint">
+          {loading ? "分析中…" : "粘贴文本后自动评分"}
+        </p>
+        <p className="text-[11px] text-ink-faint/80">纯本地引擎，原文不出本机</p>
       </div>
     );
   }
 
-  const color = BAND_COLOR[result.band];
+  const tone = BAND_TONE[result.band];
   const dims = [...result.dimensions].sort(
-    (a, b) => DIM_ORDER.indexOf(a.id as (typeof DIM_ORDER)[number]) -
+    (a, b) =>
+      DIM_ORDER.indexOf(a.id as (typeof DIM_ORDER)[number]) -
       DIM_ORDER.indexOf(b.id as (typeof DIM_ORDER)[number]),
   );
 
   return (
     <div className="flex flex-col gap-5">
-      {/* 总分 + 档位 */}
-      <div className="flex items-center gap-4">
-        <ScoreRing score={result.score} band={result.band} />
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+      {/* —— 总分 —— */}
+      <div>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-baseline gap-1.5">
             <span
-              className={`self-start rounded-full px-2.5 py-1 text-xs font-medium ${color.badge}`}
+              data-testid="score-value"
+              className={`num animate-rise text-[56px] font-semibold leading-[0.9] ${tone.text}`}
             >
-              {result.band_label}
+              {result.score}
             </span>
-            {result.text_register !== "unknown" && (
-              <span
-                title={`已按「${result.text_register_label}」文体调整各维度权重（置信度 ${Math.round(
-                  result.text_register_confidence * 100,
-                )}%），避免把该文体的规范表达误判为 AI 味`}
-                className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] text-sky-700 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-300"
-              >
-                文体：{result.text_register_label}
-              </span>
-            )}
-            {result.stats.confidence === "low" && (
-              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-700 dark:bg-amber-950 dark:text-amber-300">
-                样本过短，仅供参考
-              </span>
-            )}
+            <span className="label-caps pb-1">/ 100</span>
           </div>
-          <p className="text-xs leading-5 text-zinc-500 dark:text-zinc-400">
-            {result.stats.chars} 字 · {result.stats.sentences} 句 · 句长 CV{" "}
-            {result.stats.sent_len_cv}
-          </p>
-          <p className="text-xs text-zinc-400 dark:text-zinc-500">
-            engine {result.engine_version} · {result.lang}
-          </p>
+          <span className={`seal animate-seal ${tone.seal}`}>{result.band_label}</span>
+        </div>
+
+        <div className="mt-3">
+          <Gauge score={result.score} tone={tone.tick} />
+        </div>
+
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-ink-faint">
+          <span className="num">
+            {result.stats.chars} 字 · {result.stats.sentences} 句
+          </span>
+          <span className="num">句长 CV {result.stats.sent_len_cv}</span>
+          {result.text_register !== "unknown" && (
+            <span
+              title={`已按「${result.text_register_label}」文体调整各维度权重（置信度 ${Math.round(
+                result.text_register_confidence * 100,
+              )}%），避免把该文体的规范表达误判为 AI 味`}
+              className="border border-sky/40 px-1.5 py-px text-sky"
+            >
+              文体 · {result.text_register_label}
+            </span>
+          )}
+          {result.stats.confidence === "low" && (
+            <span className="border border-amber/50 px-1.5 py-px text-amber">样本过短</span>
+          )}
+          <span className="ml-auto font-mono text-[10px] text-ink-faint/70">
+            {result.engine_version} · {result.lang}
+          </span>
         </div>
       </div>
 
-      {/* 八维条 */}
-      <div className="flex flex-col gap-2.5">
+      <div className="rule-dashed" />
+
+      {/* —— 八维刻度 —— */}
+      <div className="flex flex-col gap-3">
+        <h3 className="label-caps">维度明细</h3>
         {dims.map((d) => (
           <div key={d.id} className="group/dim">
             <div className="flex items-baseline justify-between gap-2">
-              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <span className="text-[12.5px] text-ink">
                 {d.name}
                 {d.inverted && (
-                  <span
-                    title="反向计分：信号越少分越高"
-                    className="ml-1 cursor-help text-zinc-400"
-                  >
+                  <span title="反向计分：信号越少分越高" className="ml-1 cursor-help text-ink-faint">
                     ↻
                   </span>
                 )}
               </span>
-              <span className="text-xs tabular-nums text-zinc-500">{d.score}</span>
+              <span className="num text-[12px] text-ink-soft">{d.score}</span>
             </div>
-            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
-              <div
-                className={`h-full rounded-full transition-all duration-500 ${
-                  d.score >= 75
-                    ? "bg-rose-500"
-                    : d.score >= 50
-                      ? "bg-orange-400"
-                      : d.score >= 25
-                        ? "bg-lime-400"
-                        : "bg-emerald-400"
-                }`}
-                style={{ width: `${d.score}%` }}
-              />
+            <div className="mt-1">
+              <Gauge score={d.score} tone={dimTone(d.score)} />
             </div>
-            <p className="mt-0.5 text-[11px] leading-4 text-zinc-400 group-hover/dim:text-zinc-500 dark:text-zinc-500 dark:group-hover/dim:text-zinc-400">
+            <p className="mt-1 text-[11px] leading-[1.5] text-ink-faint transition-colors group-hover/dim:text-ink-soft">
               {d.explanation}
             </p>
           </div>
         ))}
       </div>
 
-      {/* findings 列表 */}
+      <div className="rule-dashed" />
+
+      {/* —— findings —— */}
       <div className="flex flex-col gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
-          命中位置（{result.findings.length}）
-        </h3>
+        <h3 className="label-caps">命中位置（{result.findings.length}）</h3>
         {result.findings.length === 0 ? (
-          <p className="text-sm text-zinc-500">未命中任何 AI 味特征，很自然。</p>
+          <p className="py-2 text-xs text-ink-faint">未命中任何 AI 味特征，很自然。</p>
         ) : (
-          <ul className="flex max-h-[360px] flex-col gap-1.5 overflow-y-auto pr-1">
+          <ul className="-mr-1 flex max-h-[380px] flex-col gap-px overflow-y-auto pr-1">
             {result.findings.map((f) => {
               const key = findingKey(f);
               const active = key === activeKey;
+              const sev = SEV_TONE[f.severity];
               return (
                 <li key={key}>
                   <button
                     type="button"
                     onClick={() => onFindingClick(f)}
-                    className={`w-full rounded-lg border p-2.5 text-left transition-colors ${
+                    className={`w-full border-l-2 px-2.5 py-2 text-left transition-colors ${
                       active
-                        ? "border-zinc-400 bg-zinc-100 dark:border-zinc-500 dark:bg-zinc-900"
-                        : "border-zinc-200 bg-white hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-700 dark:hover:bg-zinc-900"
+                        ? "border-l-vermilion bg-vermilion-wash/60"
+                        : "border-l-transparent hover:border-l-rule-strong hover:bg-paper-sunk/60"
                     }`}
                   >
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${SEV_DOT[f.severity]}`}
-                      />
-                      <span className="text-[11px] text-zinc-500">
-                        {SEV_LABEL[f.severity]}
-                      </span>
-                      <code className="truncate rounded bg-zinc-100 px-1 text-[11px] text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                        {f.matched}
-                      </code>
+                    <div className="flex items-baseline gap-1.5">
+                      <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${sev.dot}`} />
+                      <span className={`shrink-0 text-[10px] ${sev.wash}`}>{sev.label}</span>
+                      <code className="truncate font-serif text-[12px] text-ink">{f.matched}</code>
                     </div>
-                    <p className="mt-1 text-xs leading-5 text-zinc-600 dark:text-zinc-400">
-                      {f.reason}
-                    </p>
-                    <p className="mt-0.5 text-xs leading-5 text-zinc-400 dark:text-zinc-500">
+                    <p className="mt-1 pl-3 text-[11.5px] leading-[1.6] text-ink-soft">{f.reason}</p>
+                    <p className="mt-0.5 pl-3 text-[11px] leading-[1.6] text-ink-faint">
                       → {f.suggestion}
                     </p>
                   </button>
