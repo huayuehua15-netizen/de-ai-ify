@@ -804,9 +804,11 @@ de-ai-ify/
 │  │  │  ├─ lexicon/page.tsx   # 词库管理
 │  │  │  ├─ batch/page.tsx     # 批量改写
 │  │  │  ├─ styles/page.tsx    # 自定义风格管理（v0.3）
-│  │  │  └─ settings/page.tsx  # 模型/隐私/风格设置
-│  │  ├─ components/           # editor/ score-panel/ highlight-layer/ diff-view/ version-tabs/
-│  │  ├─ lib/                  # api.ts sse.ts types.ts diff.ts（手写契约，未做 codegen）
+│  │  │  └─ settings/page.tsx  # 模型供应商设置（隐私开关是部署级 env，不在 UI，见 §10.1）
+│  │  ├─ components/           # workspace/ editor（含 overlay 高亮层）/ score-panel/ diff-view/
+│  │  │                        # version-tabs/ char-limit/ health-badge/ 以及 5 个页面组件
+│  │  ├─ lib/                  # api.ts sse.ts types.ts diff.ts styles.ts batch-split.ts
+│  │  │                        # batch-export.ts model-hint.ts（手写契约，未做 codegen）
 │  │  ├─ e2e/                  # Playwright 七个 spec
 │  │  ├─ proxy.ts              # 服务端给 /api/* 补 Authorization（§7.5），浏览器零凭证
 │  │  └─ package.json
@@ -817,13 +819,16 @@ de-ai-ify/
 │     │  │  ├─ segment.py      # 分句分词
 │     │  │  ├─ detectors/      # 8 个维度各一个文件
 │     │  │  ├─ lexicon.py      # 词库加载/合并/缓存
+│     │  │  ├─ register.py     # 文体识别（7 类 + unknown）
+│     │  │  ├─ weights_register.py  # 按文体重排权重
+│     │  │  ├─ models.py       # 评分结果的数据结构（Finding / DimensionScore）
 │     │  │  ├─ weights.json
-│     │  │  └── version.py
+│     │  │  └─ version.py
 │     │  ├─ providers/         # 模型适配层 openai_provider.py anthropic_provider.py ollama_provider.py base.py
-│     │  ├─ services/          # analyze/ rewrite/ lexicons/ styles/ batch/ secrets/ history/
+│     │  ├─ services/          # rewrite/ lexicons/ styles/ batch/ history/ providers/ provider_presets/ secrets/
 │     │  ├─ prompts/           # 风格模板（rewrite/system.txt、rewrite/user.txt）
 │     │  ├─ db/                # models.py session.py schema.py（create_all 的唯一入口）
-│     │  ├─ api/               # routers/ + schemas.py errors.py ratelimit.py
+│     │  ├─ api/               # routers/ + schemas.py errors.py ratelimit.py router.py
 │     │  ├─ cli.py             # Typer 入口
 │     │  ├─ config.py          # Settings（env > .env > ./deaiify.toml）
 │     │  └─ main.py            # FastAPI app
