@@ -45,7 +45,7 @@ jobs:
       # PR 来自 fork 时 secrets 不可用，跳过登录只做构建验证
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
