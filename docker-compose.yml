@@ -108,6 +108,11 @@ services:
     profiles: ["full"]
     environment:
       NODE_ENV: production
+      # 与 api 用同一把 key：`apps/web/proxy.ts` 在服务端给 /api/* 补
+      # `Authorization: Bearer <key>`，浏览器始终拿不到这把 key。
+      # 这是**运行期**读取的（proxy 每次请求都读 env），与构建期的
+      # API_PROXY_TARGET 不同，改这里重启容器即可生效。
+      DEAIIFY_API_KEY: ${DEAIIFY_API_KEY:-}
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:
