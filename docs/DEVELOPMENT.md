@@ -86,7 +86,7 @@ GitHub 上已存在同名 `de-ai-ify` 仓库（不同 owner，如 `hanzoskill/de
 
 本节全部为 **2026-10-15 实机探测结果**，是第 3 节技术选型的直接依据。
 
-> **2026-11-03 迁移注记**：仓库已迁至新机器 `C:\Users\ddntq\Desktop\de-ai-ify`（非 OneDrive，§2.3 A 风险解除）。下表为旧机器（`C:\Users\niu`）快照，与当前机器的差异：uv 已在 PATH（`%LOCALAPPDATA%\Programs\Python\Python313\Scripts`）、Node v22.22.3（仍满足 ≥20.9）、pnpm 12.14、Docker 与 Ollama 当前未安装/未运行（开发用 lite 模式即可）。uv 构建 jieba 等 sdist 包在受限环境下可能因临时目录权限失败——`uv sync --no-install-package jieba` 可跳过（jieba 全项目无 import，见 §5.2 注）。
+> **2026-11-03 迁移注记**：仓库已迁至新机器 `C:\Users\ddntq\Desktop\de-ai-ify`（非 OneDrive，§2.3 A 风险解除）。下表为旧机器（`C:\Users\niu`）快照，与当前机器的差异：uv 已在 PATH（`%LOCALAPPDATA%\Programs\Python\Python313\Scripts`）、Node v22.22.3（仍满足 ≥20.9）、pnpm 12.14、Docker 与 Ollama 当前未安装/未运行（开发用 lite 模式即可）。（`jieba` 已于 2026-12-06 移出依赖，原先那条 `uv sync --no-install-package jieba` 的绕法不再需要，见 §5.2 注。）
 
 ### 2.1 环境事实清单
 
@@ -225,7 +225,6 @@ docker info        # 可选：不通则只用 lite 模式
 | openai | 3.31.x | OpenAI 及**一切 OpenAI 兼容端点**（含 vLLM/DeepSeek/Ollama 兼容口） |
 | anthropic | 1.14.x | Anthropic 官方 SDK |
 | typer | 0.27.x | CLI |
-| jieba | 0.42.x | 中文分词——**当前无 import**（见 §5.2 注与 §3.1 实现注记） |
 | orjson | 3.13.x | 热路径 JSON 序列化 |
 | tenacity | 9.2.x | 模型调用重试/退避 |
 | redis | 8.1.x | 标准栈健康检查与后续扩展预留（当前限流/批量队列仍在进程内，见 §3.3） |
@@ -357,7 +356,7 @@ class AnalysisResult(BaseModel):
 ### 5.2 分句与分词
 
 - **分句**（中英统一规则）：按 `。！？；…\n` 与 `.!?;\n` 切分，保留起止 offset；引号/省略号内不切；
-- **词数统计**：近似算法——英文按正则词元、中文按 1.6 字/词折算（**不走分词**，为的是守住 100ms 性能预算）；`jieba` 已在 `pyproject.toml` 声明但**全项目零 import**，属可裁掉的 9MB 依赖（`uv sync --no-install-package jieba` 可跳过安装，见 §3.1 实现注记）；
+- **词数统计**：近似算法——英文按正则词元、中文按 1.6 字/词折算（**不走分词**，为的是守住 100ms 性能预算）。`jieba` 于 2026-12-06 从 `pyproject.toml` / `uv.lock` 移除：它声明了很久却**全项目零 import**，是一份 19 MB 的 sdist、装完占 9 MB，纯属把 `uv sync` 变慢（`@node-rs/jieba` 也从未引入，见 §3.1 实现注记）；
 - 语言判定：CJK 字符占比 ≥ 15% → `zh`，否则 `en`（可由调用方显式覆盖）。
 
 ### 5.3 八个评分维度（各维 0–100，权重见 5.4）

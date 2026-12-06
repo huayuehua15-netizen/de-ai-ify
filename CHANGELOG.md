@@ -61,6 +61,12 @@
 
 ### 修复
 
+- **`jieba` 这个 19 MB 的死依赖移除了**：它从 v0.1 起就写在 `pyproject.toml` 里，
+  却**全项目零 import**——`engine/segment.py` 的 `count_words()` 从第一天就明确
+  「不走分词以保证 100ms 性能预算」。代价是 `uv sync` 每次都要拉一份 19 MB sdist
+  并装出 9 MB 文件，而且在受限环境里构建它的 sdist 会因临时目录权限失败
+  （docs §3.1 一直挂着 `uv sync --no-install-package jieba` 这条绕法）。
+  现在依赖、`uv.lock`、文档、注释一起清掉，绕法也不必再提
 - **自定义词条的检测层被丢弃**：`services/lexicons.py` 的 `_term_row()` 校验了 `layer` 却没写进
   `LexiconTerm`，导致所有自定义词条（API 与 CLI 两条写入路径）都退化成 `cliches` 层，
   归错检测器、命中数与分数随之偏移
