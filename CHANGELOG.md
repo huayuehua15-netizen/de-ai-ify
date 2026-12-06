@@ -23,6 +23,8 @@
 - 过期历史清理接进启动链路：进程启动时清一次，长跑进程按 `DEAIIFY_HISTORY_PURGE_INTERVAL_S`
   （默认 3600 秒，`0` = 只清一次）周期执行——此前 `services/history.py:purge_expired` 只有测试在调
 - `/health` 增加 `batch` 段：暴露进程内批量结果缓存占用与 `max_jobs`，让「重启会丢正文」可见
+- Web 端服务端注入鉴权头（`apps/web/proxy.ts`）：配置 `DEAIIFY_API_KEY` 后浏览器仍零凭证可用，
+  经 Web 代理的请求由服务端补 `Authorization`；调用方已自带该头时不覆盖
 - `/lexicon` 页补词库元信息编辑：改名、描述、语言（后端早有 `PATCH /lexicons/{id}`，前端一直没入口）
 - `/health` 增加 `store_mode`（`never` | `optin`），工作台据此显示「保存这次原文」勾选——
   此前 `DEAIIFY_STORE=optin` 在 Web 端根本存不下原文：`/history` 的文案让用户"去勾选"，
@@ -42,6 +44,10 @@
   `LexiconTerm`，导致所有自定义词条（API 与 CLI 两条写入路径）都退化成 `cliches` 层，
   归错检测器、命中数与分数随之偏移
 - **`ruff format --check` 在 CI 上红**：`api/routers/catalog.py` 的 `delete_style` 签名需收成一行
+- **开启 `DEAIIFY_API_KEY` 后网页全线 401**：后端要求 `Authorization: Bearer <key>`，但浏览器拿不到这把
+  key，而 `next.config.ts` 的 rewrites 只按 URL 转发、不会加鉴权头。新增 `apps/web/proxy.ts`
+  （Next 16 起 `middleware` 改名 `proxy`）在服务端补头，`docker-compose.yml` 的 `web.environment`
+  透传同一把 key。此前只有 CLI 与直连正常，网页侧无解
 - **「一键清除」在 SQLite 下不兑现**：`DELETE /history` 只逻辑删行、不回收文件页，被删原文仍可能留在
   空闲页里。改为删除后补一次 `VACUUM`（独立 AUTOCOMMIT 连接；PG 侧交给 autovacuum）
 - **`PATCH` 无法清空可选文本字段**：`PATCH /styles/{id}` 与 `PATCH /lexicons/{id}` 都把请求体按
@@ -65,7 +71,7 @@
 ### 文档
 - 重做中英文 README：卖点、真实截图、架构图、测试数据、设计取舍与已知限制
 - 新增改写 Diff 截图、静态架构图与社交预览图（`docs/assets/`）
-- 测试计数校准（以实测为准）：后端 180 passed / 1 skipped，前端 35 个 Vitest，e2e 26 例
+- 测试计数校准（以实测为准）：后端 180 passed / 1 skipped，前端 38 个 Vitest，e2e 26 例
   （`npx playwright test --list` 为准；`smoke.spec.ts` 里 5 个页面可达用例由 `for` 循环生成）
 
 ## [0.2.0] - 2026-11-23

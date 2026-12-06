@@ -681,7 +681,10 @@ event: done     data: {"versions":2,"elapsed_ms":8421}
 
 - **默认**：自托管单用户、`API_KEY` 未设置 → 不鉴权（方便本地/内网）；
 - 设置 `DEAIIFY_API_KEY` 后：所有 `/api/*`（除 `/health`）要求 `Authorization: Bearer <key>`；
+- **Web 端怎么带上这把 key**：`apps/web/proxy.ts`（Next 16 起 `middleware` 改名 `proxy`）在服务端给 `/api/*` 补 `Authorization`，浏览器端不接触 key。前提是 web 进程也拿到 `DEAIIFY_API_KEY`——`pnpm dev` 时同处一个 `.env` 自然满足，Docker 下由 `docker-compose.yml` 的 `web.environment` 透传。
+  漏配这一环的后果是「一开鉴权，网页全线 401」，而 CLI 与直连仍然正常，很难联想到是代理层少了头；
 - 限流：当前为**进程内滑动窗口**，按 IP + key 双维度，默认 60 req/min；多实例部署时各自计数，需要全局限流请放在反向代理/网关层；
+  经 Web 代理访问时，后端看到的 IP 恒为 web 容器/进程的地址，同一把 key 共用一个桶；要按真实客户端 IP 限流需在网关层做；
 - 不做用户系统、不做多租户（§17）。
 
 ---
@@ -770,7 +773,8 @@ de-ai-ify/
 │  │  │  └─ settings/page.tsx  # 模型/隐私/风格设置
 │  │  ├─ components/           # editor/ score-panel/ highlight-layer/ diff-view/ version-tabs/
 │  │  ├─ lib/                  # api.ts sse.ts types.ts diff.ts（手写契约，未做 codegen）
-│  │  ├─ e2e/                  # Playwright 四个 spec
+│  │  ├─ e2e/                  # Playwright 五个 spec
+│  │  ├─ proxy.ts              # 服务端给 /api/* 补 Authorization（§7.5），浏览器零凭证
 │  │  └─ package.json
 │  └─ api/                     # Python 包 deaiify（uv 管理）
 │     ├─ src/deaiify/
@@ -784,7 +788,7 @@ de-ai-ify/
 │     │  ├─ providers/         # 模型适配层 openai_provider.py anthropic_provider.py ollama_provider.py base.py
 │     │  ├─ services/          # analyze/ rewrite/ lexicons/ styles/ batch/ secrets/ history/
 │     │  ├─ prompts/           # 风格模板（rewrite/system.txt、rewrite/user.txt）
-│     │  ├─ db/                # models.py session.py
+│     │  ├─ db/                # models.py session.py schema.py（create_all 的唯一入口）
 │     │  ├─ api/               # routers/ + schemas.py errors.py ratelimit.py
 │     │  ├─ cli.py             # Typer 入口
 │     │  ├─ config.py          # Settings（env > .env > ./deaiify.toml）
@@ -951,6 +955,9 @@ pnpm --filter web dev        # http://localhost:3000，/api 经 rewrites 代理�
 `DEAIIFY_DATABASE_URL=sqlite+aiosqlite:///./data/deaiify.db`、`DEAIIFY_REDIS_URL` 留空，其余命令相同（评分功能完整可用，仅限流退化为进程内、单 worker）。
 
 `next.config.ts` 配 `rewrites: [{ source: '/api/:path*', destination: 'http://127.0.0.1:8000/api/:path*' }]`，前端零 CORS。
+目标地址由 `API_PROXY_TARGET` 决定，且**在构建期求值**（Docker 镜像里必须用 build arg 传，见 §12.4）。
+
+`apps/web/proxy.ts` 单独负责鉴权头：`DEAIIFY_API_KEY` 非空时给 `/api/*` 补 `Authorization`，见 §7.5。
 
 ### 12.2 Docker Compose（标准一键全栈）
 
@@ -972,6 +979,7 @@ volumes: [pgdata, deaiify-data, ollama-models]
   db/redis 常驻，api/web 挂在 `profiles: ["full"]` 下 —— 只想拿 PG/Redis 跑本地开发时不必起整套；
 - **无 Docker 用户**：不适用本节，见 §12.1 零配置路径（SQLite lite 模式）；
 - web 用 Next standalone 输出减镜像体积（实测 api 481MB / web 295MB）；api 镜像内置 corpus 与词库只读副本；
+- **web 也要拿到 `DEAIIFY_API_KEY`**：compose 里 `web.environment` 与 `api.environment` 用同一个 `${DEAIIFY_API_KEY:-}`。少了这一条，浏览器侧全 401 而 CLI/直连正常（§7.5）。注意它是**运行期**读取的，与下面说的构建期 `API_PROXY_TARGET` 不同，改了重启容器即可，无需重建镜像；
 - **GHCR 预构建镜像**：CI 自动推 `ghcr.io/<owner>/de-ai-ify-api` 与 `-web`（`main`→`latest`，tag `v*`→语义化版本），
   干净机器可直接拉取免本地构建 —— 本地构建实测首次 1510s（全量下载依赖），预构建可把这步省掉；
 - **受限网络构建**：`UV_INDEX_URL` / `PIP_INDEX_URL` 可经 build-arg 指向镜像源
@@ -1338,7 +1346,7 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 > `test_api_styles.py` 增 `test_patch_can_clear_description`、
 > `test_api_lexicons.py` 增 `test_patch_clears_description_with_explicit_null` 与 `test_patch_lang_and_description`、
 > `test_privacy_history.py` 增 `test_clear_history_vacuums_sqlite` 与 `test_startup_purges_expired_history`、
-> `test_health.py` 增 `batch` 段断言与 `test_health_reports_store_mode`），前端 35 个 Vitest 单测，e2e 26 例。
+> `test_health.py` 增 `batch` 段断言与 `test_health_reports_store_mode`），前端 38 个 Vitest 单测，e2e 26 例。
 >
 > 同轮修掉第二个静默 bug：`PATCH /styles/{id}` 与 `PATCH /lexicons/{id}` 都把请求体按
 > `if v is not None` 过滤，于是**显式传 `null` 想清空描述会被当成"没传"**——前端把描述删空后

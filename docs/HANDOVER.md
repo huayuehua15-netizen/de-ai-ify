@@ -11,11 +11,11 @@
 | 项 | 值 |
 |---|---|
 | 分支 | `main`，领先 `origin/main`（**未 push**） |
-| 最新提交 | 见 §6 的清单头两行 |
+| 最新提交 | 见 §6 的清单 |
 | 工作树 | 干净（`git status --porcelain -uall` 为空） |
 | 应用版本 | `0.2.0`（`package.json` / `apps/api/pyproject.toml` 一致） |
 | 引擎版本 | `engine_version = 1.0.0`（`apps/api/src/deaiify/engine/version.py`，独立于应用版本） |
-| 规模 | 跟踪文件 184 个；Python 5252 行 / TS+TSX 5283 行 |
+| 规模 | 跟踪文件 185 个；Python 源码 6636 行 + 测试 3086 行 / TS+TSX+CSS 5322 行 |
 
 ### 门禁基线（2026-12-06 实测，全绿）
 
@@ -24,7 +24,7 @@
 | 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **180 passed, 1 skipped**（95s；181 收集） |
 | 后端静态 | `uv run --project apps/api ruff check apps/api` | All checks passed |
 | 后端格式 | `uv run --project apps/api ruff format --check apps/api` | 75 files already formatted |
-| 前端单测 | `pnpm --filter web test` | **35 passed（5 files）** |
+| 前端单测 | `pnpm --filter web test` | **38 passed（6 files）** |
 | 前端类型 | `pnpm --filter web exec tsc --noEmit` | 退出 0 |
 | 前端 lint | `pnpm --filter web lint` | 退出 0 |
 | e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **26 passed（26）**（51s，需先按 §3.2 起三件套） |
@@ -94,6 +94,20 @@ e2e：`apps/web/e2e/` 下 —— `smoke.spec.ts` 11（含 5 个页面可达，**
 - **过期历史清理只有测试在调**：`purge_expired` 已接进启动钩子 + 周期任务（`DEAIIFY_HISTORY_PURGE_INTERVAL_S`，默认 3600，`0` = 只清一次）。
 - **`deaiify.toml` 只在文档里**：已实现配置层，优先级 `env > .env > TOML > 默认值`，敏感项（key / DSN）**不读配置文件**。
 - **`lex add` / `lex import` 只在文档与 help 文案里**：已实现。
+
+### 2.6 一开鉴权网页就全线 401（已修）
+
+`DEAIIFY_API_KEY` 一设，后端 `/api/*`（除 `/health`）就要 `Authorization: Bearer <key>`（docs §7.5）。
+但浏览器拿不到这把 key，也不该拿；`next.config.ts` 的 `rewrites` 只按 URL 转发，不会自己加鉴权头。
+于是「CLI 正常、直连正常、网页全 401」——从网页侧看像是后端挂了，实际是代理层少了一个头。
+
+**修法**：新增 `apps/web/proxy.ts`（Next 16 起 `middleware` 文件约定改名 `proxy`，导出函数也叫 `proxy`），
+仅在 `DEAIIFY_API_KEY` 非空时补头，未配置时零开销放行，调用方已自带则不覆盖。
+`docker-compose.yml` 的 `web.environment` 透传同一个 `${DEAIIFY_API_KEY:-}`。
+
+> 这是**运行期**读取（proxy 每次请求都读 `process.env`），与构建期固化的 `API_PROXY_TARGET` 不同，
+> 改完重启容器即可，不用重建镜像。实测对照：web 进程带 key → `/api/v1/styles` 200；
+> web 进程不带 key（后端仍开鉴权）→ 401。
 
 ---
 
@@ -221,13 +235,20 @@ node node_modules/@playwright/test/cli.js test
 ## 6. 本轮提交清单（未 push）
 
 ```
+f2b0f1e  docs: 记录 Web 端鉴权头注入与测试基线（38）
+8b3b0f7  feat(web): 让 Web 端在开启 DEAIIFY_API_KEY 后还能用
+c317a68  docs: 记录单条删除历史与测试基线（180 / 35 / 26）
+3be9d36  feat(history): 补上「单条删除」这条从 v0.1 就承诺的契约
+8895b84  docs: 同步 AnalyzeRequest.store 删除与 v0.6 计数
+9a34e7f  refactor(api): 删掉没有消费者的 AnalyzeRequest.store 与 cli 死代码
+57c407b  docs: 新增进度交接文档
 f538dbc  chore(gitignore): 忽略 .screenshots/
 feb1ee6  docs: 按 2026-12-02 的实际代码校准文档
 7ebff2c  feat(lexicon): 打通自定义词库链路并补齐 CLI 与配置缺口
 f921c44  feat(styles): 支持自定义改写风格（CRUD + 管理页 + CLI/批量）   ← 上一轮
 ```
 
-`7ebff2c` 是这轮的主体：39 个文件，+1789/−112。`feb1ee6` 是文档校准，+279/−54。
+共 11 个提交，其中 `7ebff2c` 是主体：39 个文件，+1789/−112。`feb1ee6` 是文档校准，+279/−54。
 
 ---
 
