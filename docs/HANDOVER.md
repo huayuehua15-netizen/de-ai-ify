@@ -24,7 +24,7 @@
 | 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **197 passed, 1 skipped**（133s；198 收集） |
 | 后端静态 | `uv run --project apps/api ruff check apps/api` | All checks passed |
 | 后端格式 | `uv run --project apps/api ruff format --check apps/api` | 75 files already formatted |
-| 前端单测 | `pnpm --filter web test` | **62 passed（8 files）** |
+| 前端单测 | `pnpm --filter web test` | **68 passed（9 files）** |
 | 前端类型 | `pnpm --filter web exec tsc --noEmit` | 退出 0 |
 | 前端 lint | `pnpm --filter web lint` | 退出 0 |
 | e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **31 passed（31）**（59s，需先按 §3.2 起三件套） |
@@ -255,6 +255,38 @@ docs §5.4 写着「权重存放在 `engine/weights.json`，**可被高级用户
 **踩点**：`page.once("dialog", …)` 必须在点删除之前注册，`confirm()` 是同步阻塞的；
 `dialog.dismiss()` 不会触发删除，测试里别写错。
 
+### 2.14 多选上限：后端写了 `max_length`，前端没设（已修）
+
+`apps/api/src/deaiify/api/schemas.py` 里三处上限一直都在：
+
+- `:29` `RewriteRequest.styles` → `max_length=6`
+- `:13` / `:34` / `:108` 的 `lexicon_ids` → `max_length=20`
+
+而工作台与 `/batch` 的 chip 是 `[...prev, id]` 无限追加（`workspace.tsx` 的
+`toggleStyle` / `toggleLexicon`、`batch-page.tsx` 的 `setLexiconIds`）。内置 5 种风格
+加上用户自己建的 2 个，全勾上就是 **7 个 → pydantic 直接 422**，界面上只剩一句
+「改写失败：…」。多选控件自己造出来的错误，在点「一键改写」那一刻才炸，而且这句
+报错完全指不到「你选多了」。
+
+**修法**：新增 `apps/web/lib/selection.ts`（纯函数，不依赖 React）：
+
+```ts
+export const MAX_STYLES = 6;      // RewriteRequest.styles 的 max_length
+export const MAX_LEXICONS = 20;   // 三个请求体的 lexicon_ids max_length
+export function toggleCapped(prev: string[], id: string, cap: number): string[];
+export function atCapBlocking(prev: string[], id: string, cap: number): boolean;
+```
+
+`toggleCapped()` 在到上限且该 id 未选中时**返回同一个数组引用**——调用方据此知道
+「什么都没变」，既不 setState 也不需要额外 state 记「刚才被拦了」。两个页面的 chip
+改用它们，到顶后未选中的置灰 + `aria-disabled` + title 说明原因，已选中的仍可取消。
+
+配 `apps/web/lib/selection.test.ts` 6 例（追加 / 取消不受上限影响 / 到顶返回原引用 /
+`atCapBlocking` 三态）。前端单测 **62 → 68（9 files）**。
+
+**教训**：`max_length` 这类契约上限只要前端有对应控件，就必须在同一次改动里同步——
+否则它只是把用户操作存到提交时才报错。
+
 ---
 
 ## 3. 环境坑（Windows / 本机特有，重新踩一遍要半小时）
@@ -382,6 +414,24 @@ node node_modules/@playwright/test/cli.js test
 ## 6. 本轮提交清单（未 push）
 
 ```
+3dfdfea  feat(web): 风格与词库多选补上后端已有的上限
+0b12a43  chore(web): 删掉 create-next-app 留下的 5 个未引用 SVG
+5b73be9  docs: §7.4 错误码表补 terms_limit，并写明状态码从哪来
+9168eb1  docs: §5.5 finding 合并规则的措辞按代码收紧
+38b953d  docs: §7.3 的 SSE 事件按实际 payload 补全
+5a5a77d  docs: §7.2 的示例响应按 schemas.py 校准
+3c348ce  docs: §6.5 批量状态机分两套词表，落库内容也说清
+ba8c285  docs: §6.3 的「专名召回率」其实是集合差为空
+6ecf558  docs: §6.2 的 prompt 占位名与模板对不上
+7a2fa4d  docs: §12.2 的 ollama 服务与 local-llm profile 并不存在
+5de2085  docs: §5.1 输入输出契约按代码校准
+fa6da1f  docs: §9 仓库结构按实际文件校准
+b042363  chore(gitignore): 忽略 uv/ruff 在 apps/api 留下的 tmpXXXXXXXX 空文件
+2af091d  docs: 仓库结构里的 e2e 数量改成七个 spec
+eabb400  docs: 记录自定义风格 e2e 与测试基线（31）
+6478632  test(e2e): 补自定义风格页全链路用例（2 例）
+dbe6b69  docs: 补齐 §12.3 环境变量全表与「日志脱敏」的过强描述
+be2d39d  docs: 交接文档补 §2.12 与提交清单
 86cf21e  chore(deps): 移除零 import 的 jieba 依赖
 6c342e0  docs: 记录权重覆盖与测试基线（197）
 88285a9  feat(engine): 维度权重支持文件覆盖（DEAIIFY_WEIGHTS_FILE）
@@ -411,7 +461,7 @@ feb1ee6  docs: 按 2026-12-02 的实际代码校准文档
 f921c44  feat(styles): 支持自定义改写风格（CRUD + 管理页 + CLI/批量）   ← 上一轮起点
 ```
 
-共 26 个提交（`git rev-list --count origin/main..HEAD` = 27，含上面的起点
+共 45 个提交（`git rev-list --count origin/main..HEAD` = 45，含上面的起点
 `f921c44`）。其中 `7ebff2c` 是主体：39 个文件，+1789/−112；`feb1ee6` 是文档校准，+279/−54。
 
 **提交信息怎么写**：本机 PowerShell 的 heredoc（`@"..."@`）在这里会报

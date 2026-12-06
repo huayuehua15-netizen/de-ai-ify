@@ -1,8 +1,9 @@
 # de-ai-ify 开发文档
 
-> **文档版本** v0.10 · **最后更新** 2026-12-06（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
+> **文档版本** v0.11 · **最后更新** 2026-12-06（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
 > **一句话**：一个可完全自托管的开源工具，用于检测并去除 AI 生成文本的"AI 味"，让 AI 辅助写作更自然、更具体、更像人写的。
 > **修订**
+> - **v0.11（2026-12-06）**：修一处「后端先有、前端漏了」的契约缺口——`RewriteRequest.styles` 的 `max_length=6` 与三个请求体 `lexicon_ids` 的 `max_length=20` 早就写在 `api/schemas.py` 里，但工作台与 `/batch` 的 chip 是 `[...prev, id]` 无限追加：内置 5 种风格 + 2 个自定义全勾上就是 7 个，提交时才被 pydantic 拦成 422，界面上只剩一句「改写失败：…」。新增 `apps/web/lib/selection.ts`（`MAX_STYLES` / `MAX_LEXICONS` / `toggleCapped` / `atCapBlocking`）供两页共用，到顶后未选中的 chip 置灰并 `aria-disabled`，已选中的仍可取消；配 6 例单测。§10.2 补上这条交互与实现注记。前端单测 62 → **68（9 files）**。顺带删掉 `apps/web/public/` 里 create-next-app 留下的 5 个零引用 SVG（`file` / `globe` / `next` / `vercel` / `window`，`git grep` 在 md/json/mjs/yml/ts/tsx/css 里对它们零命中）。
 > - **v0.10（2026-12-06）**：继续按代码校准文档。§5.1 的输入输出契约写的是 `custom_lexicon: Lexicon | None`，实际参数是 `extra_terms` / `disabled`（引擎保持零 I/O，只认 `Term` 列表与停用集合），返回值也漏了 `band_label` 与三个 `text_register*` 字段；顺手修掉一处失效引用（`§5.8` 不存在，文体感知在 §5.4.1）。§9 仓库结构按 `git ls-files` 重列——`components/highlight-layer` 根本不存在（高亮层是 `editor.tsx` 内部 overlay），`lib/` 实际 8 个文件而非 4 个。§12.2 的 Compose 结构图里画着 `ollama` 服务与 `local-llm` profile，**实际只有 `full` 一个 profile**（`db`/`redis` 属默认组），附录 A 术语表与 §15 M5 交付的「双 profile」同样改正，并补上容器内连宿主 Ollama 的正确做法（`host.docker.internal`）。
 > - **v0.9（2026-12-06）**：补上 `/styles` 的 e2e——它此前和 `/batch` 一样，只有 `smoke.spec.ts` 里「页面可达」一条，而自定义风格这条路横跨三处（`/styles` 表单 → `fetchStyles()` 的 id→名字映射 → 工作台 chip 与版本 Tabs 的 `labels`），任何一环断掉页面都不报错，只是显示成 32 位 hex 或干脆不出现。新增 `apps/web/e2e/styles.spec.ts`（2 例）：建 → 工作台 chip 显示人类可读的名字并可勾选 → 改名后 chip 跟着变 → **清空描述真的被清空**（钉住 §15 M5 记录的那个 `PATCH` 静默 bug）→ 删除后消失；以及内置风格只读、新建态没有删除按钮。e2e 总量 29 → **31**。
 > - **v0.8（2026-12-06）**：兑现 §5.4 那句「权重存放在 `engine/weights.json`，**可被高级用户覆盖**」——此前 `engine/analyze.py` 把路径写死成 `Path(__file__).parent / "weights.json"`，装好之后想调权重只能去改 site-packages，升级即丢。现由 `DEAIIFY_WEIGHTS_FILE`（或 `deaiify.toml` 的 `weights_file`）指定，默认仍读内置文件；四条护栏：未知维度名直接报错（写错 `cliches` 只会让该维度悄悄变 0 权重，分数看着正常却漏一个维度）、权重必须是非负数字、Σw 必须为正、按 `(路径, mtime)` 缓存所以改完文件不必重启进程。`deaiify doctor` 现在会打印实际读的是哪个文件（`weights=内置 …` / `weights=覆盖 …`）并在文件坏掉时以退出码 2 失败——「改完权重到底有没有生效」从此可验证。测试基线随之变为后端 **197**（新增 `tests/test_weights.py` 15 例）。
@@ -1022,7 +1023,19 @@ de-ai-ify/
 - 未配置模型时：改写按钮禁用并引导至 `/settings`（评分**照常可用**——评分离线，这是首屏体验的关键）；
 - 大文本：> 20k 字由 `char-limit.tsx` 提示截断；高亮**不做虚拟化**——命中数由后端
   `_MAX_FINDINGS = 200` 封顶（`engine/analyze.py`），200 个 `<mark>` 的 DOM 开销可忽略，
-  引入虚拟列表反而要处理与 textarea 滚动同步的第二套坐标（见本条下方实现注记）。
+  引入虚拟列表反而要处理与 textarea 滚动同步的第二套坐标（见本条下方实现注记）；
+- 多选上限：风格最多 6 个、词库最多 20 个（`lib/selection.ts` 的 `MAX_STYLES` /
+  `MAX_LEXICONS`，对齐 `RewriteRequest.styles` 与三个请求体的 `lexicon_ids`
+  `max_length`）。到顶后未选中的 chip 置灰并 `aria-disabled`，title 说明原因——
+  已选中的仍可取消。
+
+> **实现注记（2026-12-06）**：多选上限是**后端先有、前端后补**的一处契约漏洞。
+> `apps/api/src/deaiify/api/schemas.py:29` 的 `styles` 写着 `max_length=6`，
+> `:13`/`:34`/`:108` 的 `lexicon_ids` 写着 `max_length=20`，但工作台与 `/batch`
+> 原来都是 `[...prev, id]` 无限追加：内置 5 种风格 + 2 个自定义全勾上就是 7 个，
+> 提交时才被 pydantic 拦成 422，界面上只剩一句「改写失败：…」——多选控件自己造出来的
+> 错误，却在点按钮那一刻才炸。现在两个页面共用 `lib/selection.ts` 的
+> `toggleCapped()` / `atCapBlocking()`，勾到上限时 chip 自己就置灰了。
 
 > **实现注记（2026-12-06）**：本节早期版本写「渲染高亮用虚拟化列表兜底」。实际实现是
 > **后端限流 + 全量渲染**：`apps/web` 全仓检索 `virtual` / `react-window` / `tanstack` 零命中。
@@ -1590,9 +1603,9 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 > `test_health.py` 增 `batch` 段断言与 `test_health_reports_store_mode`、
 > `test_corpus.py` 增 `test_per_file_size` 与 `test_per_language_mean`、
 > `test_weights.py` 15 例：覆盖文件生效 / 归一化 / 改文件不必重启 / 带 BOM 也能读 /
-> 缺文件·坏 JSON·未知维度·负数·非数字·Σw≤0·非对象七类拒绝 / `doctor` 两条），前端 62 个 Vitest 单测（新增
+> 缺文件·坏 JSON·未知维度·负数·非数字·Σw≤0·非对象七类拒绝 / `doctor` 两条），前端 68 个 Vitest 单测（新增
 > `lib/batch-export.test.ts` 17 例：导出条目过滤、包裹拼装、文件名净化；`lib/model-hint.test.ts` 7 例：
-> 本地模型判定与耗时提示文案），e2e 31 例。
+> 本地模型判定与耗时提示文案；`lib/selection.test.ts` 6 例：风格/词库多选的上限与置灰判定），e2e 31 例。
 >
 > 同轮修掉第二个静默 bug：`PATCH /styles/{id}` 与 `PATCH /lexicons/{id}` 都把请求体按
 > `if v is not None` 过滤，于是**显式传 `null` 想清空描述会被当成"没传"**——前端把描述删空后

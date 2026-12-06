@@ -107,7 +107,7 @@
 - 重做中英文 README：卖点、真实截图、架构图、测试数据、设计取舍与已知限制
 - 新增改写 Diff 截图、静态架构图与社交预览图（`docs/assets/`）
 - 批量页全链路 e2e（`apps/web/e2e/batch.spec.ts`，3 例）：提交 → 轮询跑完 → 逐条分数与正文 → 导出 `.txt` → 刷新带 `?job=` 的 URL 进度还在 → 单条复制走轻提示。此前 `/batch` 在 e2e 里只有「页面可达」一条，用户真正走的那段路从没被点过
-- 测试计数校准（以实测为准）：后端 197 passed / 1 skipped，前端 62 个 Vitest，e2e 31 例
+- 测试计数校准（以实测为准）：后端 197 passed / 1 skipped，前端 68 个 Vitest，e2e 31 例
   （`npx playwright test --list` 为准；`smoke.spec.ts` 里 5 个页面可达用例由 `for` 循环生成）
 
 ## [0.2.0] - 2026-11-23
