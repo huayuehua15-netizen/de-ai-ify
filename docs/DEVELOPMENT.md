@@ -763,6 +763,21 @@ event: done     data: {"versions":2,"elapsed_ms":8421}
 
 前端 `fetch` + `ReadableStream` 解析（EventSource 不支持 POST 自定义头，故不用原生 EventSource）。
 
+> **实现注记（2026-12-06）**：上面是**最小**形状，实际 payload 更宽一点，照最小形状写客户端
+> 会漏字段：`version` 还带 `model` 与 `gate_reason`（`gate` 为 `pass` 时为 `null`），
+> `score` 的字段名是 `before` / `after` / `delta`（不是 `score_before` / `score_after`——
+> 那套是 `/rewrite` 非流式响应用的），`done` 的 `versions` 是**成功完成的风格数**（含
+> `gate: "fail"` 的，只要产出了文本就计；出错的不计）。
+>
+> 两个顺序上的硬约束：
+>
+> - **风格是串行的**（`for style in ctx.styles`）：并行流会让多路 chunk 交错，客户端
+>   得分路缓冲。所以 N 个风格的总耗时约等于 N 倍单风格耗时；
+> - `gate: false` 时直接发 `version{gate:"off"}` + `score{after == before, delta: 0}` 后
+>   `return`——**不会有 `retry`**，也不重评分；
+> - 历史是在收到 `score` 时记的（`routers/rewrite.py:220-230`），所以 `gate: false`
+>   那次也会落一条（分数前后相同），这是有意的：用户看到了一次改写就应能在历史里找到。
+
 ### 7.4 错误码
 
 | HTTP | code | 场景 |
