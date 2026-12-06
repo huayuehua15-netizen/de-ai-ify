@@ -14,6 +14,13 @@ HUMAN_MEAN_MAX = 35.0
 AI_INDIVIDUAL_MIN = 45
 HUMAN_INDIVIDUAL_MAX = 55
 
+# 分语言门槛：合计均分会被样本多的一侧拉过线，单独设一条更松的线防止
+# 「英文 AI 样本掉到 58 分但总量还够 65」这种静默腐烂（docs §13.3）。
+AI_LANG_MEAN_MIN = 60.0
+HUMAN_LANG_MEAN_MAX = 40.0
+# 每个 (kind, lang) 文件的最少篇数，防止某一侧被悄悄清空
+MIN_PER_FILE = 20
+
 
 def _load(kind: str, lang: str) -> list[str]:
     path = _CORPUS_DIR / f"{kind}-{lang}.txt"
@@ -68,3 +75,27 @@ def test_samples_offset_invariant() -> None:
     for text in AI_SAMPLES + HUMAN_SAMPLES:
         for f in analyze(text).findings:
             assert text[f.start : f.end] == f.matched
+
+
+def test_per_file_size() -> None:
+    """四个语料文件各自都要够量——否则合计门槛会被单侧样本撑住。"""
+    for kind, floor in (("ai", MIN_PER_FILE), ("human", MIN_PER_FILE)):
+        for lang in ("zh", "en"):
+            samples = _load(kind, lang)
+            assert len(samples) >= floor, f"{kind}-{lang} 仅 {len(samples)} 篇 < {floor}"
+
+
+def test_per_language_mean() -> None:
+    """分语言均分：中文样本多，合计线掩盖不了英文侧的退化。"""
+    for lang in ("zh", "en"):
+        ai = [analyze(t).score for t in _load("ai", lang)]
+        human = [analyze(t).score for t in _load("human", lang)]
+        ai_mean = _mean(ai)
+        human_mean = _mean(human)
+        assert ai_mean >= AI_LANG_MEAN_MIN, (
+            f"ai-{lang} 均分 {ai_mean:.1f} < {AI_LANG_MEAN_MIN}；最低 5 篇: {sorted(ai)[:5]}"
+        )
+        assert human_mean <= HUMAN_LANG_MEAN_MAX, (
+            f"human-{lang} 均分 {human_mean:.1f} > {HUMAN_LANG_MEAN_MAX}；"
+            f"最高 5 篇: {sorted(human, reverse=True)[:5]}"
+        )
