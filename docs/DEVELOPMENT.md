@@ -3,7 +3,7 @@
 > **文档版本** v0.7 · **最后更新** 2026-12-06（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
 > **一句话**：一个可完全自托管的开源工具，用于检测并去除 AI 生成文本的"AI 味"，让 AI 辅助写作更自然、更具体、更像人写的。
 > **修订**
-> - **v0.7（2026-12-06）**：补齐三处「文档写了、代码没有」的契约——`DELETE /history/{id}` 单条删除（§4.3 自 v0.1 就承诺，实现里只有一键清除，现补端点 + `/history` 每行删除按钮）；`apps/web/proxy.ts` 服务端注入 `Authorization`（否则一开 `DEAIIFY_API_KEY` 网页全线 401，见 §7.5、§12.2）；`/health` 暴露 `store_mode` 让工作台在 `optin` 下显示单次保存勾选（§7.1、§10.1）。清理 provider 层零引用死代码（`_iter_to_text` / `ProviderCapabilities`）并修 `api/ratelimit.py` 的过时 docstring。按代码重写 §6.4 模型适配层接口、§6.5 客户端断连机制、§5.2 `jieba` 说明。测试基线校准为后端 180、前端 38、e2e 26。
+> - **v0.7（2026-12-06）**：补齐三处「文档写了、代码没有」的契约——`DELETE /history/{id}` 单条删除（§4.3 自 v0.1 就承诺，实现里只有一键清除，现补端点 + `/history` 每行删除按钮）；`apps/web/proxy.ts` 服务端注入 `Authorization`（否则一开 `DEAIIFY_API_KEY` 网页全线 401，见 §7.5、§12.2）；`/health` 暴露 `store_mode` 让工作台在 `optin` 下显示单次保存勾选（§7.1、§10.1）。清理 provider 层零引用死代码（`_iter_to_text` / `ProviderCapabilities`）并修 `api/ratelimit.py` 的过时 docstring。按代码重写 §6.4 模型适配层接口、§6.5 客户端断连机制、§5.2 `jieba` 说明。**反向修正三处「文档比代码更能干」的前端描述**：§10.2 的「findings 虚拟化」实际是后端 `_MAX_FINDINGS = 200` 封顶 + 全量渲染；§10.3 的高亮方向写反了（真实是「光标 → 卡片」，overlay 是 `pointer-events-none`，`<mark>` 点不到）；§10.4 的「Diff 建议气泡」从未实现也不打算实现（`Finding` 下标指向原文，改写稿已被 LLM 重排，无稳定对齐）。补上 §14 承诺的 `.github/dependabot.yml`（npm + pip + actions，每月）与 §13.1 承诺的 `scripts/bench-analyze.mjs`（`pnpm bench:api`，本机实测中位数 14.7ms）。测试基线校准为后端 180、前端 38、e2e 26。
 > - **v0.6（2026-12-01）**：补齐 §11 承诺但未实现的 CLI 契约——`deaiify.toml` 配置层（优先级 env > .env > TOML > 默认值，敏感项不读配置文件）、`lex add` / `lex import`、`serve --api-docs`（文档页默认关闭）；修 `_term_row` 丢弃 `layer` 字段的 bug（自定义词条曾全部退化为 `cliches` 层）。同步 §9 仓库结构、§15 测试计数与 §11 命令表。同时兑现两处「文档有、代码无」的承诺：`purge_expired` 接进启动钩子并按 `DEAIIFY_HISTORY_PURGE_INTERVAL_S` 周期执行；`DELETE /history` 在 SQLite 下补 `VACUUM`（§8.2）。`/health` 增加 `batch` 段暴露进程内结果缓存占用；`/lexicon` 页补词库改名/描述/语言编辑（原先后端有 `PATCH` 而前端无入口）。另修 `PATCH /styles` 与 `PATCH /lexicons` 无法清空可选文本字段的静默 bug（显式 `null` 曾被当成"没传"）。最后补上第三处「文档有、代码无」：`/health` 暴露 `store_mode`，工作台在 `optin` 下给出「保存这次原文」勾选——此前 Web 端从未传 `store`，`optin` 模式在 UI 上等于没开（§4.3、§10.1）。
 > - **v0.5（2026-11-24）**：自定义改写风格落地——`rewrite_styles` 表 + `/styles` CRUD + Web `/styles` 页；内置 5 种保持只读（代码内定义）。改写/批量/CLI 均可按 id 使用自定义风格（§6.1、§7.1、§8.1、§10.1）。
 > - **v0.4（2026-11-23）**：按代码实现修正存储/限流/前端类型的描述——Redis 当前只参与健康检查，限流与批量队列都在进程内（§3.2、§3.3、§4.1、§7.5、§12.3、§16 R7）；`packages/api-types` 代码生成未落地，前端类型为手写（§7.1）。补 v0.2.0 发布状态。
@@ -449,18 +449,31 @@ class Finding(BaseModel):
 ### 5.6 词库体系
 
 ```
-内置词库（入库，分四层）
- ├─ cliches.zh.txt / cliches.en.txt        套话短语
- ├─ connectives.zh.txt / connectives.en.txt 连接词
- ├─ templates.zh.txt / templates.en.txt    模板句式（正则）
- └─ vague.zh.txt / vague.en.txt            空泛表达
+内置词库（入库，分五层）
+ ├─ cliches.zh.txt / cliches.en.txt          套话短语（字面）
+ ├─ connectives.zh.txt / connectives.en.txt  连接词（字面）
+ ├─ templates.zh.txt / templates.en.txt      模板句式（**正则**，逐行一条）
+ ├─ vague.zh.txt / vague.en.txt              空泛表达（字面）
+ └─ personal.zh.txt / personal.en.txt        口语/个性化程度（字面，反向维度）
 自定义词库（用户创建，DB 表 lexicons + lexicon_terms）
- └─ 每条：term、match_mode(exact|regex|contains)、weight、replacement(可选建议)、enabled
+ └─ 每条：term、layer、match_mode(exact|regex|contains)、weight、replacement(可选建议)、enabled
 ```
 
+- 字面层一行可写多个词条，用 `,`、`，`、`、` 分隔；`#` 开头为注释（`engine/lexicon.py` 的 `_SPLIT`）；
+- 当前内置词条实测 **961 条**（`built_in_count()`）：cliches 248+122 / connectives 71+71 /
+  templates 37+19 / vague 158+70 / personal 103+62（中+英）；
 - 自定义词库与内置词库**合并计权**，用户可禁用内置词库中的条目（DB 记 `disabled_terms`）；
-- 导入导出格式：CSV 与 JSON（`deaiify lex export --format csv`）；
-- 词库变更即时生效：评分引擎每次 `analyze` 时按 `lexicon_version` 重建匹配机（带缓存）。
+- 自定义词条的三种 `match_mode`：`contains`（子串）、`exact`（子串且两端不得紧邻 ASCII 单词字符，
+  故英文 `AI` 不命中 `SAID`，中文无词边界）、`regex`（编译一次挂在 `Term.compiled` 上，热路径不现场编译）；
+- **导出只有 JSON**（`deaiify lex export --out lex.json [--layer L] [--lang zh|en]`）；
+  CSV 只用于**导入**（`deaiify lex import ./terms.csv` / `.json`，走 `POST /lexicons/{id}/import`）。
+
+> **实现注记（2026-12-06）**：本节早期版本写「分四层」（漏了 `personal`）、
+> 写「按 `lexicon_version` 重建匹配机」（代码里没有 `lexicon_version` 这个概念）、
+> 写 `lex export --format csv`（导出只有 JSON）。真实机制是：
+> `analyze()` 每次调用 `build_lexicon()` 现造一个 `LexiconSet`（很快，只有几个 dict 拼装），
+> 缓存的是更贵的部分——`_read_entries(layer, lang)` 上的 `@cache`。因此自定义词条
+> **无需任何失效逻辑即可即时生效**：`lexicon_ids` 一变，下一次分析就重建。
 
 ### 5.7 性能与正确性目标
 
@@ -855,7 +868,14 @@ de-ai-ify/
 - 状态：**没有引入 react-query**（见 §3.1 实现注记）——各页用 `useState` + `lib/api.ts`
   的 `fetch` 包装，编辑器侧靠 `AbortController` 丢弃过期响应；文本用 `useState` + 600ms 防抖；
 - 未配置模型时：改写按钮禁用并引导至 `/settings`（评分**照常可用**——评分离线，这是首屏体验的关键）；
-- 大文本：> 20k 字提示截断；渲染高亮用虚拟化列表兜底（findings ≤ 200 已保证性能）。
+- 大文本：> 20k 字由 `char-limit.tsx` 提示截断；高亮**不做虚拟化**——命中数由后端
+  `_MAX_FINDINGS = 200` 封顶（`engine/analyze.py`），200 个 `<mark>` 的 DOM 开销可忽略，
+  引入虚拟列表反而要处理与 textarea 滚动同步的第二套坐标（见本条下方实现注记）。
+
+> **实现注记（2026-12-06）**：本节早期版本写「渲染高亮用虚拟化列表兜底」。实际实现是
+> **后端限流 + 全量渲染**：`apps/web` 全仓检索 `virtual` / `react-window` / `tanstack` 零命中。
+> 改 documenting 而非改代码的理由：`editor.tsx` 的 overlay 必须与 textarea 逐行对齐，
+> 虚拟化会切碎文本节点，滚动同步与 IME 的坑远大于 200 个 mark 的收益。
 
 ### 10.3 高亮渲染方案（ADR-6）
 
@@ -868,17 +888,30 @@ de-ai-ify/
 </div>
 ```
 
-- overlay 的 `white-space/pre-wrap`、`word-break`、padding 必须与 textarea 逐项一致（有对齐单测/视觉回归）；
-- 点击 overlay 的 `<mark>` → 高亮右侧对应 finding 卡片并滚动定位；
+- overlay 的 `white-space/pre-wrap`、`word-break`、padding 必须与 textarea 逐项一致（`TYPO` 常量是唯一来源）；滚动条宽度由 `ResizeObserver` 补到 overlay 的 `paddingRight`；
+- **方向是「光标 → 卡片」**：overlay 是 `pointer-events-none`，`<mark>` 本身点不到；
+  用户在 textarea 里把光标点到命中片段内（`selectionStart === selectionEnd` 才算）
+  → 按 `start/end` 反查 `findings` → 通知右侧卡片高亮；
+- 反向由 `activeKey` 驱动：卡片点击 → `setSelectionRange(start, end)` + 滚动到该 `<mark>`；
 - 避免 contenteditable 的 IME、光标漂移、粘贴污染三类经典问题。
+
+> **实现注记（2026-12-06）**：本节早期版本写「点击 overlay 的 `<mark>` → 高亮右侧对应
+> finding 卡片」，方向是反的。真实实现见 `apps/web/components/editor.tsx:104-117`（`handleSelect`）
+> 与 `:119-139`（`activeKey` effect）。之所以不把 overlay 改成可点：一旦 overlay 接收指针事件，
+> 它就会盖住 textarea 的输入与选区，光标的落点判定要自己重算——这正是 ADR-6 想避开的东西。
 
 ### 10.4 Diff 视图
 
 - `diff` 9.x 词级 diff；中文无空格 → **退化为字符级 `diffChars`**（`lib/diff.ts`，
   任一侧含 CJK 就整体切字符级，保证左右口径一致）。早期设想的 `@node-rs/jieba`
   分词没有引入——省掉原生模块的构建与词库版本对齐问题（见 §3.1 实现注记）；
-- 双栏（原文/改写）+ 内联两种模式；改动处显示对应 `Finding` 的建议气泡；
-- `score_before → score_after` 随 Diff 顶部固定展示。
+- 双栏（原文/改写）+ 内联两种模式；改动片段只做增删着色，**不做逐处 suggestion 气泡**；
+- `score_before → score_after` 与 `+N / −M 字符` 随 Diff 顶部固定展示。
+
+> **实现注记（2026-12-06）**：本节早期版本写「改动处显示对应 `Finding` 的建议气泡」。
+> 实际没有实现，也不打算按原描述实现——`Finding` 的下标指向**原文**，改写稿已经过 LLM
+> 重排，两侧片段没有稳定的对齐关系，硬做只会给出错位的气泡。建议文本在右侧评分面板的
+> 命中列表里（`score-panel.tsx` 的 `→ {f.suggestion}`），那是唯一能保证指向正确的位置。
 
 ---
 
@@ -1056,10 +1089,20 @@ DEAIIFY_REWRITE_TIMEOUT_S=120
 
 ### 13.3 corpus 语料构成
 
-- AI 草稿：用 3 个模型（含本地 qwen2.5:7b）就 20 个主题各生成，**原文入库、不改写**；
-- 人写文本：公开可再许可的中文博客/技术文档段落（标注来源与许可）；
-- 每条带标签 `kind=ai|human`、`lang`，不带个人信息；
-- corpus 变更需 PR 说明来源许可（法务安全）。
+- 四个文件 `ai-{zh,en}.txt` / `human-{zh,en}.txt`，每篇以单独一行 `---` 分隔，`#` 开头为注释；
+- **全部为本仓库原创撰写**（AI 样本是对典型 LLM 文风的人工改写，不含任何真实服务的可识别输出），
+  随仓库以 MIT 发布——这一点写在 `corpus/README.md`，与「AI 刷分」划清界限；
+- 当前规模（`pytest` 载入实测）：AI 40 中 + 12 英 = **52 篇**，人写 40 中 + 39 英 = **79 篇**；
+  实测 AI 均分 66.3（min 51）、人写均分 19.0（max 41），离验收线各有 1.3 / 16 分余量；
+- **已知不均衡**：`ai-en` 只有 12 篇，单独算均分 58.7，低于 65 的验收线——只是被中文样本
+  （均分更高）拉过线。英文评分规则的实际验证强度弱于中文，扩充时应优先补 `ai-en`；
+- 每条带标签 `kind=ai|human`、`lang`，不带个人信息；corpus 变更需 PR 说明来源许可。
+
+> **实现注记（2026-12-06）**：本节早期版本写「用 3 个模型（含本地 qwen2.5:7b）就 20 个主题
+> 各生成，原文入库、不改写」——这与仓库实际内容不符：语料是**人工撰写**的（`corpus/README.md`
+> 与文件头注释都写明 `original writing imitating common LLM style`）。真实模型输出入库会带来
+> 许可与可复现性问题（同一话题不同家的模型可能产出高度相似的句子，回归线会随模型版本漂移），
+> 因此最终选择了手写。验收线本身未因这次核对而调整。
 
 ---
 
@@ -1214,7 +1257,7 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 
 ### M1 评分引擎（3–5 天）★ 最高优先级
 
-**交付**：分句分词、8 个 detector、权重与总分、findings 定位、内置四层词库（≥800 条）、corpus ≥50+50 条、基准脚本。
+**交付**：分句分词、8 个 detector、权重与总分、findings 定位、内置五层词库（实测 961 条）、corpus ≥50+50 条（现 52+79）、基准脚本（`pnpm bench:api`）。
 **验收**：
 - [x] corpus 回归全绿（AI ≥65 / 人写 ≤35）；
 - [x] 1 万字 analyze 实测 < 100ms；
