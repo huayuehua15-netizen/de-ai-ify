@@ -69,6 +69,10 @@ _build-*
 # 临时提交信息文件
 _commitmsg.txt
 
+# uv/ruff 在本机偶尔在项目目录里留下的 tmpXXXXXXXX 空文件（工具 shim 残留）。
+# 用 8 个 ? 精确匹配那串随机后缀，别把自建的 tmp 脚本一起吞掉。
+apps/api/tmp????????
+
 # 本地临时构建/测试目录
 _uvtest/
 _uvtmp/
