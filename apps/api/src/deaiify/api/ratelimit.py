@@ -1,4 +1,8 @@
-"""进程内滑动窗口限流（lite 模式实现；Redis 令牌桶在 M4 以同一接口接入）。"""
+"""进程内滑动窗口限流。
+
+限流状态随进程生命周期：重启即清零，多 worker 各自独立计数（docs §7.5 已知限制）。
+接口刻意做成 `allow(key) -> bool`，将来换 Redis 令牌桶时调用点不用改。
+"""
 
 import time
 from collections import defaultdict, deque

@@ -5,7 +5,7 @@
 """
 
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
@@ -104,12 +104,6 @@ class BaseProvider:
     async def _complete(self, req: ModelRequest) -> tuple[str, Usage]:
         raise NotImplementedError
 
-    async def _iter_to_text(self, chunks: AsyncIterator[str]) -> tuple[str, Usage]:
-        parts: list[str] = []
-        async for chunk in chunks:
-            parts.append(chunk)
-        return "".join(parts), Usage()
-
     def _usage_from(self, usage: Any) -> Usage:
         if usage is None:
             return Usage()
@@ -117,10 +111,3 @@ class BaseProvider:
             prompt_tokens=getattr(usage, "prompt_tokens", None),
             completion_tokens=getattr(usage, "completion_tokens", None),
         )
-
-
-@dataclass
-class ProviderCapabilities:
-    streaming: bool = True
-    json_mode: bool = False
-    native_json: bool = field(default=False)

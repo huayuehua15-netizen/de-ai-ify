@@ -77,7 +77,7 @@ def split_sentences(text: str) -> list[Sentence]:
 def count_words(text: str, lang: str) -> int:
     """近似词数：拉丁词元 + 数字，中文按 1.6 字/词折算。
 
-    不走分词以保证 100ms 性能预算（jieba 保留给词库导入与 CLI 场景，见 docs §5.2）。
+    不走分词以保证 100ms 性能预算（jieba 目前全项目无 import，见 docs §5.2 实现注记）。
     """
     latin = len(_WORD_RE.findall(text))
     if lang == "en":
