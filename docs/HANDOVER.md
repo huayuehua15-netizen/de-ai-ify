@@ -27,7 +27,7 @@
 | 前端单测 | `pnpm --filter web test` | **62 passed（8 files）** |
 | 前端类型 | `pnpm --filter web exec tsc --noEmit` | 退出 0 |
 | 前端 lint | `pnpm --filter web lint` | 退出 0 |
-| e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **26 passed（26）**（51s，需先按 §3.2 起三件套） |
+| e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **29 passed（29）**（52s，需先按 §3.2 起三件套） |
 | 编码 | `$env:PYTHONIOENCODING="utf-8"; python .github/scripts/check_encoding.py` | 全部合法 UTF-8 |
 
 > 后端测试为什么不用 `uv run ... pytest`：本机应用控制策略会拦 `pytest.exe`（`os error 4551`），详见 §3.1。
@@ -45,7 +45,7 @@ test_api_styles           8   test_corpus               7   test_health         
 test_cli_serve            4   test_api_rewrite_respx    4   test_config         3
 ```
 
-e2e：`apps/web/e2e/` 下 —— `smoke.spec.ts` 11（含 5 个页面可达，**由 `for` 循环生成**）/ `editor` 6 / `rewrite` 4 / `privacy` 3 / `lexicon` 2。
+e2e：`apps/web/e2e/` 下 —— `smoke.spec.ts` 11（含 5 个页面可达，**由 `for` 循环生成**）/ `editor` 6 / `rewrite` 4 / `privacy` 3 / `lexicon` 2 / `batch` 3。
 
 > `npx playwright test --list` 才是权威计数。用 `grep '^\s*test('` 会漏掉循环生成的 5 条，只数到 21。
 
@@ -166,6 +166,22 @@ docs §3.2 与 §16 R4 都写着「文档与 UI 中必须如实标注耗时预�
 
 > 判定只认 `kind`，不认 `base_url`：自建 OpenAI 兼容端点也可能慢，但那是用户自己的部署，
 > 自动贴「本地模型慢」的标签反而误导。
+
+### 2.10 批量页在 e2e 里只有「页面可达」（已修）
+
+`/batch` 有 14 例 API 层测试（`test_api_batch.py`）、2 个纯函数单测文件
+（`batch-split` / `batch-export`），但**页面本身**在 e2e 里只有 `smoke.spec.ts`
+的「`/batch` 渲染正常」一条——提交、轮询、拿结果，用户真正走的那段路从没被点过。
+纯函数测得再好，也没法证明「点开始改写之后界面真的会动」。
+
+**修法**：新增 `apps/web/e2e/batch.spec.ts`（3 例）——
+提交两段 → 等「复制全部（2 段）」出现（这个按钮只在有正文时渲染，
+天然是「跑完且正文还在」的判据）→ 逐条断言分数变化 → 下载并校验文件名与内容骨架；
+刷新带 `?job=` 的 URL 进度还在；单条复制给出绿色 `role="status"` 轻提示。
+
+> 踩点：`page.waitForEvent("download")` 必须和点击放进同一个 `Promise.all`，
+> 先点后等会漏事件（下载在点击那一刻就触发了）。剪贴板用例需要在
+> `context.grantPermissions(["clipboard-read","clipboard-write"])` 下跑。
 
 ---
 
@@ -294,6 +310,17 @@ node node_modules/@playwright/test/cli.js test
 ## 6. 本轮提交清单（未 push）
 
 ```
+dc78e39  docs: 记录本地模型耗时提示与测试基线（62）
+7fba4c4  feat(web): 选到本地模型时如实提示耗时预期
+1ae072d  docs: 记录批量导出与前端测试基线（55）
+38eec24  feat(batch): 批量页补结果导出与逐条复制
+7d7ddb5  docs: 记录英文语料补充与分语言门槛
+ea4ced0  test(corpus): 补 12 篇英文 AI 样本并加分语言回归门槛
+e33688a  docs: 反向校正 §5.6 / §10.2 / §10.3 / §10.4 / §13.3 —— 文档比代码更能干的地方
+013fa4c  feat: 补上文档承诺的 dependabot 配置与性能基准脚本
+83ad8e0  docs: 按 2026-12-06 的实际代码校准 §6.4 / §6.5 / §5.2 与测试基线
+bb9bf4f  refactor(api): 删掉 provider 层零引用死代码并修正过时注释
+edc6c96  docs: 交接文档修正提交哈希
 ee76508  docs: 记录 Web 端鉴权头注入与测试基线（38）
 8b3b0f7  feat(web): 让 Web 端在开启 DEAIIFY_API_KEY 后还能用
 c317a68  docs: 记录单条删除历史与测试基线（180 / 35 / 26）
@@ -304,10 +331,15 @@ c317a68  docs: 记录单条删除历史与测试基线（180 / 35 / 26）
 f538dbc  chore(gitignore): 忽略 .screenshots/
 feb1ee6  docs: 按 2026-12-02 的实际代码校准文档
 7ebff2c  feat(lexicon): 打通自定义词库链路并补齐 CLI 与配置缺口
-f921c44  feat(styles): 支持自定义改写风格（CRUD + 管理页 + CLI/批量）   ← 上一轮
+f921c44  feat(styles): 支持自定义改写风格（CRUD + 管理页 + CLI/批量）   ← 上一轮起点
 ```
 
-共 11 个提交，其中 `7ebff2c` 是主体：39 个文件，+1789/−112。`feb1ee6` 是文档校准，+279/−54。
+共 21 个提交（`git rev-list --count origin/main..HEAD` = 22，含上面的起点
+`f921c44`）。其中 `7ebff2c` 是主体：39 个文件，+1789/−112；`feb1ee6` 是文档校准，+279/−54。
+
+**提交信息怎么写**：本机 PowerShell 的 heredoc（`@"..."@`）在这里会报
+「字符串缺少终止符」，`echo "...\n..." | git commit -F -` 也会被 `\n` 原样写进去。
+可靠做法是用 `write` 工具写 `.git/COMMIT_MSG_TMP.txt`，再 `git commit -F` 后删掉。
 
 ---
 
