@@ -124,6 +124,9 @@ class Settings(BaseSettings):
     max_text_chars: int = 20000
     batch_concurrency: int = 3
     rewrite_timeout_s: int = 120
+    # 维度权重文件（docs §5.4「权重可被高级用户覆盖」）。空 = 用包内置的
+    # engine/weights.json；填路径则读用户的，改权重不必去改安装目录。
+    weights_file: str | None = None
 
     @classmethod
     def settings_customise_sources(

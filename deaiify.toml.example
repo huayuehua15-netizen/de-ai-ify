@@ -28,6 +28,9 @@
 # max_text_chars = 20000
 # batch_concurrency = 3
 # rewrite_timeout_s = 120
+# 维度权重文件；留空 = 用包内置的 engine/weights.json。
+# `deaiify doctor` 会打印实际读的是哪个。改完立即生效（按 mtime 缓存）。
+# weights_file = "./my-weights.json"
 
 # 限流与隐私
 # rate_limit_per_min = 60

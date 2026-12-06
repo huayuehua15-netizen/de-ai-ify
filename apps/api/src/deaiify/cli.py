@@ -150,9 +150,10 @@ def version() -> None:
 
 @app.command()
 def doctor() -> None:
-    """环境自检：配置摘要与存储连通性（终端侧见 pnpm check:env）。"""
+    """环境自检：配置摘要、存储连通性与引擎权重来源（终端侧见 pnpm check:env）。"""
     from deaiify.api.routers.health import check_db, check_redis
     from deaiify.config import toml_keys
+    from deaiify.engine.analyze import BUILTIN_WEIGHTS_PATH, load_weights, weights_path
 
     settings = get_settings()
     typer.echo(f"deaiify {__version__} (engine {ENGINE_VERSION})")
@@ -164,6 +165,18 @@ def doctor() -> None:
     else:
         keys = ", ".join(sorted(toml_keys())) or "（无有效键）"
         typer.echo(f"config=env > .env > {toml}  [{keys}]")
+
+    # 权重文件写错（路径错、维度名打错、不是 JSON）不该等到第一次评分才炸。
+    # 覆盖生效时也打出来——用户改完文件最想确认的就是"到底读的哪个"。
+    wp = weights_path()
+    source = "内置" if wp == BUILTIN_WEIGHTS_PATH else "覆盖"
+    try:
+        top = sorted(load_weights().items(), key=lambda kv: kv[1], reverse=True)
+        summary = " ".join(f"{dim}={weight:.2f}" for dim, weight in top[:3])
+        typer.echo(f"weights={source} {wp}  (top3: {summary})")
+    except ValueError as exc:
+        typer.secho(f"weights=invalid {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=EXIT_CONFIG) from exc
 
     db = asyncio.run(check_db())
     redis = asyncio.run(check_redis())
