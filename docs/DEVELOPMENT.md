@@ -3,7 +3,7 @@
 > **文档版本** v0.6 · **最后更新** 2026-12-01（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
 > **一句话**：一个可完全自托管的开源工具，用于检测并去除 AI 生成文本的"AI 味"，让 AI 辅助写作更自然、更具体、更像人写的。
 > **修订**
-> - **v0.6（2026-12-01）**：补齐 §11 承诺但未实现的 CLI 契约——`deaiify.toml` 配置层（优先级 env > .env > TOML > 默认值，敏感项不读配置文件）、`lex add` / `lex import`、`serve --api-docs`（文档页默认关闭）；修 `_term_row` 丢弃 `layer` 字段的 bug（自定义词条曾全部退化为 `cliches` 层）。同步 §9 仓库结构、§15 测试计数（后端 171、前端 29、e2e 24）与 §11 命令表。同时兑现两处「文档有、代码无」的承诺：`purge_expired` 接进启动钩子并按 `DEAIIFY_HISTORY_PURGE_INTERVAL_S` 周期执行；`DELETE /history` 在 SQLite 下补 `VACUUM`（§8.2）。`/health` 增加 `batch` 段暴露进程内结果缓存占用；`/lexicon` 页补词库改名/描述/语言编辑（原先后端有 `PATCH` 而前端无入口）。另修 `PATCH /styles` 与 `PATCH /lexicons` 无法清空可选文本字段的静默 bug（显式 `null` 曾被当成"没传"）。最后补上第三处「文档有、代码无」：`/health` 暴露 `store_mode`，工作台在 `optin` 下给出「保存这次原文」勾选——此前 Web 端从未传 `store`，`optin` 模式在 UI 上等于没开（§4.3、§10.1）。
+> - **v0.6（2026-12-01）**：补齐 §11 承诺但未实现的 CLI 契约——`deaiify.toml` 配置层（优先级 env > .env > TOML > 默认值，敏感项不读配置文件）、`lex add` / `lex import`、`serve --api-docs`（文档页默认关闭）；修 `_term_row` 丢弃 `layer` 字段的 bug（自定义词条曾全部退化为 `cliches` 层）。同步 §9 仓库结构、§15 测试计数（后端 179、前端 34、e2e 26）与 §11 命令表。同时兑现两处「文档有、代码无」的承诺：`purge_expired` 接进启动钩子并按 `DEAIIFY_HISTORY_PURGE_INTERVAL_S` 周期执行；`DELETE /history` 在 SQLite 下补 `VACUUM`（§8.2）。`/health` 增加 `batch` 段暴露进程内结果缓存占用；`/lexicon` 页补词库改名/描述/语言编辑（原先后端有 `PATCH` 而前端无入口）。另修 `PATCH /styles` 与 `PATCH /lexicons` 无法清空可选文本字段的静默 bug（显式 `null` 曾被当成"没传"）。最后补上第三处「文档有、代码无」：`/health` 暴露 `store_mode`，工作台在 `optin` 下给出「保存这次原文」勾选——此前 Web 端从未传 `store`，`optin` 模式在 UI 上等于没开（§4.3、§10.1）。
 > - **v0.5（2026-11-24）**：自定义改写风格落地——`rewrite_styles` 表 + `/styles` CRUD + Web `/styles` 页；内置 5 种保持只读（代码内定义）。改写/批量/CLI 均可按 id 使用自定义风格（§6.1、§7.1、§8.1、§10.1）。
 > - **v0.4（2026-11-23）**：按代码实现修正存储/限流/前端类型的描述——Redis 当前只参与健康检查，限流与批量队列都在进程内（§3.2、§3.3、§4.1、§7.5、§12.3、§16 R7）；`packages/api-types` 代码生成未落地，前端类型为手写（§7.1）。补 v0.2.0 发布状态。
 > - **v0.3（2026-11-23）**：把 §15 全部实现注记同步到最新——M2 接入商汤日日新 Token Plan 并补齐真实改写实测（§15 M2）；M3 e2e 扩到四个 spec、假上游与隐私落库检查接进 CI（§13、§14.3、§15 M3）；M4 批量真机端到端实测、措辞改为"10 段文本"（§15 M4）；M5 CI/Docker 全绿实测记录（§15 M5）。并修正若干文档与实现不一致处：内置风格为 5 种（`custom` 未实现）、供应商预设 10 个（含商汤日日新）、`.pre-commit-config.yaml` 的实际内容（ruff + UTF-8 编码自检 + Conventional Commits，无 prettier）。
@@ -611,7 +611,7 @@ OpenAPI：FastAPI 自动生成 `/openapi.json` 与 Swagger UI `/docs`、`/redoc`
 
 ```jsonc
 // POST /api/v1/analyze
-{ "text": "……", "lang": "auto", "lexicon_ids": ["custom-1"], "store": false }
+{ "text": "……", "lang": "auto", "lexicon_ids": ["custom-1"] }
 // 200
 { "score": 76, "band": "heavy", "dimensions": [...], "findings": [...],
   "stats": {"chars": 1840, "sentences": 42, "sent_len_mean": 43.8, "sent_len_cv": 0.31},

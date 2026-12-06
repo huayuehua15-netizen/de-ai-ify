@@ -203,8 +203,7 @@ node node_modules/@playwright/test/cli.js test
 ### 4.3 小的代码卫生（做了不亏，但不是债务）
 
 - `apps/web/lib/api.ts` 的 `fetchModels()` 与 `fetchLexicon(id)` **零调用点**（已加 `@remarks` 注释说明为什么保留：后端端点真实存在，`fetchModels` 会真的探上游所以工作台走 `/providers`）。
-- `apps/api/src/deaiify/cli.py` 末尾有一行死代码 `_ = list_disabled  # 保持导入可见，便于扩展`。
-- `apps/web/docs/assets/` 是空目录（2026-11-23 遗留），git 不管空目录所以无害。
+- `apps/api/src/deaiify/cli.py` 的 `lex_disable` 末尾曾有死代码 `_ = list_disabled  # 保持导入可见，便于扩展`，已删（连同那个只为它存在的导入）；顺带删掉 `AnalyzeRequest.store`——`routers/analyze.py` 自己写着"analyze 不落库"，这个字段从来没有消费者。
 - `docs/DEVELOPMENT.md` §8.1 里 `settings` / `api_keys` 两张表是 **v1.1 规划**，当前无对应模型。
 
 ---

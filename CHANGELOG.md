@@ -46,6 +46,9 @@
   （`name` / `prompt` / `lang`）丢弃 `None`
 - **CLI 在全新机器上写库直接崩**：建表只发生在 API 的 `lifespan` 里，`deaiify lex add` 会报
   `no such table: lexicons`。抽出 `db/schema.py:init_schema()` 由两边共用，写库命令先跑一次幂等建表
+- **`/analyze` 的 `store` 字段没有消费者**：`AnalyzeRequest.store` 声明了却从未被读取
+  （`routers/analyze.py` 自己注明"analyze 不落库"），前端也从不发送。删掉该字段，
+  docs §7.2 的 `/analyze` 示例体同步去掉 `"store": false`——免得读者以为评分也会存原文
 - 文档与实现对齐：§9 仓库结构补 `/batch`、`/styles` 页、`e2e/`、去掉不存在的 `migrations/` 与
   `scripts/*.ps1`；§11 命令表按实际 CLI 重写并新增 §11.1 `deaiify.toml`、§11.2 文档页开关；
   §8.1 澄清 `settings` / `api_keys` 两张表是 v1.1 规划（当前无对应模型）；
