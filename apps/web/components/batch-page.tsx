@@ -16,9 +16,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import Link from "next/link";
 
-import { ApiError, createBatch, fetchBatchJob, fetchLexicons, fetchProviderConfigs, fetchStyles } from "@/lib/api";
+import {
+  ApiError,
+  MAX_TEXT_CHARS as FALLBACK_MAX_CHARS,
+  createBatch,
+  fetchBatchJob,
+  fetchHealth,
+  fetchLexicons,
+  fetchProviderConfigs,
+  fetchStyles,
+} from "@/lib/api";
 import { buildBundle, bundleFileName, exportableItems, safeFileName } from "@/lib/batch-export";
 import { makeDraft, splitDrafts, type DraftItem } from "@/lib/batch-split";
+import { oversizedIndexes, oversizeWarning } from "@/lib/draft-limits";
 import { latencyHint } from "@/lib/model-hint";
 import { MAX_LEXICONS, atCapBlocking, toggleCapped } from "@/lib/selection";
 import type { BatchItemOut, BatchJobOut, Lexicon, ProviderConfig, StyleOut } from "@/lib/types";
@@ -113,6 +123,8 @@ export function BatchPage() {
   /** 导出/复制的轻提示（成功/失败都用它，不占 error 位——那不是错误） */
   const [notice, setNotice] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  /** 单条字数上限：与工作台一样以后端配置为准（DEAIIFY_MAX_TEXT_CHARS） */
+  const [maxChars, setMaxChars] = useState<number>(FALLBACK_MAX_CHARS);
 
   const pollAbort = useRef<AbortController | null>(null);
 
@@ -156,6 +168,23 @@ export function BatchPage() {
     };
     // 只在挂载时跑一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* —— 单条字数上限：后端按条校验，前端得先知道这个数（docs §10.1） —— */
+  useEffect(() => {
+    let cancelled = false;
+    fetchHealth()
+      .then((h) => {
+        if (cancelled) return;
+        const limit = h.limits?.max_text_chars;
+        if (typeof limit === "number" && limit > 0) setMaxChars(limit);
+      })
+      .catch(() => {
+        // 拿不到就用兜底值：宁可少拦，也不要因为健康检查失败而挡住提交
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   /* —— 轮询：只在任务未终态时启动；终态立刻停，别浪费请求额度 —— */
@@ -212,9 +241,20 @@ export function BatchPage() {
   }, []);
 
   const totalChars = drafts.reduce((n, d) => n + d.text.length, 0);
+  /** 超限条目的下标：列表标红、提交拦截、提示指明是第几条 */
+  const tooLong = useMemo(
+    () => new Set(oversizedIndexes(drafts, maxChars)),
+    [drafts, maxChars],
+  );
+  const limitWarning = oversizeWarning(drafts, maxChars);
 
   const handleSubmit = useCallback(async () => {
     if (drafts.length === 0) return;
+    if (limitWarning) {
+      // 后端是一条条查的，只要有一条超就整批 400；在点按钮这里就拦住
+      setError(limitWarning);
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -238,7 +278,7 @@ export function BatchPage() {
     } finally {
       setSubmitting(false);
     }
-  }, [drafts, styleId, activeConfig, configId, lexiconIds]);
+  }, [drafts, styleId, activeConfig, configId, lexiconIds, limitWarning]);
 
   const toggleExpand = useCallback((index: number) => {
     setExpanded((prev) => {
@@ -439,26 +479,41 @@ export function BatchPage() {
                   </p>
                 ) : (
                   <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                    {drafts.map((d, i) => (
-                      <li key={d.key} className="flex items-start gap-2 px-3 py-2 text-sm">
-                        <span className="mt-0.5 w-6 shrink-0 text-xs text-zinc-400">{i + 1}</span>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate font-medium text-zinc-700 dark:text-zinc-300">
-                            {d.title}
-                          </p>
-                          <p className="truncate text-xs text-zinc-400">
-                            {d.text.length.toLocaleString()} 字 · {d.text.slice(0, 40)}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => removeDraft(d.key)}
-                          className="shrink-0 text-xs text-zinc-400 hover:text-rose-500"
+                    {drafts.map((d, i) => {
+                      const over = tooLong.has(i);
+                      return (
+                        <li
+                          key={d.key}
+                          className={`flex items-start gap-2 px-3 py-2 text-sm ${
+                            over ? "bg-rose-50/70 dark:bg-rose-950/30" : ""
+                          }`}
                         >
-                          移除
-                        </button>
-                      </li>
-                    ))}
+                          <span className="mt-0.5 w-6 shrink-0 text-xs text-zinc-400">{i + 1}</span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-medium text-zinc-700 dark:text-zinc-300">
+                              {d.title}
+                            </p>
+                            <p
+                              className={`truncate text-xs ${
+                                over
+                                  ? "text-rose-600 dark:text-rose-400"
+                                  : "text-zinc-400"
+                              }`}
+                            >
+                              {d.text.length.toLocaleString()} 字 · {d.text.slice(0, 40)}
+                              {over && ` · 超过单条 ${maxChars.toLocaleString()} 字上限`}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeDraft(d.key)}
+                            className="shrink-0 text-xs text-zinc-400 hover:text-rose-500"
+                          >
+                            移除
+                          </button>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>
@@ -468,12 +523,16 @@ export function BatchPage() {
           <div className="flex items-center gap-3">
             <button
               type="button"
-              disabled={submitting || drafts.length === 0}
+              disabled={submitting || drafts.length === 0 || Boolean(limitWarning)}
+              title={limitWarning ?? undefined}
               onClick={() => void handleSubmit()}
               className={BTN_PRIMARY}
             >
               {submitting ? "提交中…" : `开始改写 ${drafts.length} 段`}
             </button>
+            {limitWarning && (
+              <span className="text-xs text-rose-600 dark:text-rose-400">{limitWarning}</span>
+            )}
             {enabledConfigs.length === 0 && (
               <span className="text-xs text-amber-600 dark:text-amber-400">
                 还没有可用的模型供应商，先去{" "}

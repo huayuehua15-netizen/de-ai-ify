@@ -101,4 +101,25 @@ test.describe("批量改写全链路", () => {
     // 轻提示是绿色的 status，不是红色错误条
     await expect(page.locator("[class*='rose-50']")).toHaveCount(0);
   });
+
+  test("单条超字数上限时列表标红并拦住提交（不发请求）", async ({ page }) => {
+    // 后端是按条校验的：只要有一条超上限，整批直接 400，界面上只剩「第 N 条超了」。
+    // 所以前端要在点按钮之前就把这条路径堵住（lib/draft-limits.ts）。
+    const tooLong = "啊".repeat(20_001); // 默认 DEAIIFY_MAX_TEXT_CHARS = 20000
+
+    await page.goto("/batch");
+    await page.getByPlaceholder(/第一段/).fill(tooLong);
+
+    // 列表里直接标明是哪条、超了哪个上限（这行文案在两处出现：列表项与按钮旁的提示）
+    await expect(page.getByText(/超过单条 20,000 字上限/).first()).toBeVisible();
+
+    const submit = page.getByRole("button", { name: /开始改写 1 段/ });
+    await expect(submit).toBeDisabled();
+    // 拦截文案指明「第 1 条」，而不是让用户自己数
+    await expect(page.getByText(/第 1 条 20,001 字/)).toBeVisible();
+
+    // 拆短之后立刻恢复可提交
+    await page.getByPlaceholder(/第一段/).fill(SEGMENT_A);
+    await expect(submit).toBeEnabled();
+  });
 });
