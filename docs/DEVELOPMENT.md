@@ -714,9 +714,10 @@ OpenAPI：FastAPI 自动生成 `/openapi.json` 与 Swagger UI `/docs`、`/redoc`
 // POST /api/v1/analyze
 { "text": "……", "lang": "auto", "lexicon_ids": ["custom-1"] }
 // 200
-{ "score": 76, "band": "heavy", "dimensions": [...], "findings": [...],
+{ "score": 76, "band": "heavy", "band_label": "强 AI 味", "dimensions": [...], "findings": [...],
   "stats": {"chars": 1840, "sentences": 42, "sent_len_mean": 43.8, "sent_len_cv": 0.31},
-  "lang": "zh", "engine_version": "1.0.0" }
+  "lang": "zh", "engine_version": "1.0.0",
+  "text_register": "academic", "text_register_label": "学术论文", "text_register_confidence": 0.62 }
 ```
 
 ```jsonc
@@ -724,11 +725,19 @@ OpenAPI：FastAPI 自动生成 `/openapi.json` 与 Swagger UI `/docs`、`/redoc`
 { "text": "……", "styles": ["natural", "concise"], "model": {"provider":"openai","name":"gpt-5.1"},
   "gate": true, "store": false, "lexicon_ids": ["custom-1"] }
 // 200
-{ "job_id": null, "versions": [
+{ "engine_version": "1.0.0", "versions": [
     { "style": "natural", "text": "……", "score_before": 76, "score_after": 31,
-      "delta": -45, "gate": "pass", "model": "gpt-5.1", "usage": {"prompt_tokens": 2100, "completion_tokens": 980} }
+      "delta": -45, "gate": "pass", "model": "gpt-5.1",
+      "usage": {"prompt_tokens": 2100, "completion_tokens": 980},
+      "attempts": 1, "gate_reason": null }
 ]}
 ```
+
+> **实现注记（2026-12-06）**：上面两个例子按代码校准过一遍，改了四处——`/analyze` 的
+> 响应补 `band_label` 与三个 `text_register*`（`engine/models.py:AnalysisResult`）；
+> `/rewrite` 的响应**没有 `job_id` 字段**（`schemas.py:RewriteResponse` 只有
+> `versions` + `engine_version`；早期设计想复用批量的返回形状，最终没有），
+> 每个版本补 `attempts` 与 `gate_reason`（就是 §6.3 里「丢失事实锚点：…」那一句）。
 
 `lexicon_ids` 在三个入口语义一致（`/analyze`、`/rewrite`、`/rewrite/stream`、`/batch`）：
 最多 20 个 id，认不出的直接跳过；DB 不可达时整列降级为「只用内置词库」，评分不会因此失败。
