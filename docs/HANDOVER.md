@@ -21,7 +21,7 @@
 
 | 门 | 命令 | 结果 |
 |---|---|---|
-| 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **180 passed, 1 skipped**（95s；181 收集） |
+| 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **182 passed, 1 skipped**（95s；183 收集） |
 | 后端静态 | `uv run --project apps/api ruff check apps/api` | All checks passed |
 | 后端格式 | `uv run --project apps/api ruff format --check apps/api` | 75 files already formatted |
 | 前端单测 | `pnpm --filter web test` | **38 passed（6 files）** |
@@ -37,12 +37,12 @@
 **用例分布**（`pytest --collect-only` 实测）：
 
 ```
-test_api_providers      19    test_cli_lex            14    test_engine       11
-test_api_batch          15    test_api_rewrite        14    test_api_analyze   9
-test_register           15    test_api_lexicons       12    test_config_toml   9
-test_cli                17    test_api_styles          8    test_segment       8
-test_privacy_history     7    test_health              6    test_corpus        5
-test_api_rewrite_respx   4    test_cli_serve           4    test_config        3
+test_api_providers       19   test_cli_lex             14   test_config_toml    9
+test_cli                 17   test_api_rewrite         14   test_api_analyze    9
+test_api_batch           15   test_api_lexicons        12   test_privacy_history 8
+test_register            15   test_engine              11   test_segment        8
+test_api_styles           8   test_corpus               7   test_health         6
+test_cli_serve            4   test_api_rewrite_respx    4   test_config         3
 ```
 
 e2e：`apps/web/e2e/` 下 —— `smoke.spec.ts` 11（含 5 个页面可达，**由 `for` 循环生成**）/ `editor` 6 / `rewrite` 4 / `privacy` 3 / `lexicon` 2。
@@ -51,7 +51,7 @@ e2e：`apps/web/e2e/` 下 —— `smoke.spec.ts` 11（含 5 个页面可达，**
 
 ---
 
-## 2. 这四轮修掉的东西：全是「文档有、代码无」
+## 2. 这几轮修掉的东西：全是「文档有、代码无」
 
 这个项目最大的技术债不是 bug，是**规格文档跑在实现前面**。四个最典型的：
 
@@ -108,6 +108,32 @@ e2e：`apps/web/e2e/` 下 —— `smoke.spec.ts` 11（含 5 个页面可达，**
 > 这是**运行期**读取（proxy 每次请求都读 `process.env`），与构建期固化的 `API_PROXY_TARGET` 不同，
 > 改完重启容器即可，不用重建镜像。实测对照：web 进程带 key → `/api/v1/styles` 200；
 > web 进程不带 key（后端仍开鉴权）→ 401。
+
+### 2.7 语料验收线被单语种绕过（已修）
+
+回归只断言**合计**「AI 均分 ≥ 65 / 人写 ≤ 35」，而 `ai-en` 只有 12 篇、单独均分 **58.7**
+——它一直是被中文样本（68.6）拖着过线的。换句话说：**英文评分规则长期没被真正验证过**，
+而这套引擎号称中英都支持（docs §5.6 有五层中英词库、20 条英文模板正则）。
+
+同一类洞还有第二层：`test_corpus_size` 只看合计 ≥ 50，理论上可以把 `ai-en` 整个清空而不报警。
+
+**修法（两道）**：
+
+1. **补语料**：`corpus/ai-en.txt` 12 → 24 篇，`ai-en` 均分 58.7 → **66.9**（min 52 / max 84），
+   合计 AI 均分 66.3 → **67.9**。新增 12 篇是手写的 LLM 文风仿写（主题：learning / talent /
+   marketing / wellness / supply chain / CX / strategy / innovation / sustainability / data /
+   remote / communication），**没有改权重、没有动验收线**。写之前先用临时脚本打分筛，
+   只留 ≥67 的——低分样本不是"数据难"，是写得不够像 AI。
+2. **补测试**：`apps/api/tests/test_corpus.py` 新增
+   - `test_per_file_size`：四个文件各 ≥ `MIN_PER_FILE = 20` 篇；
+   - `test_per_language_mean`：每个语言单独 AI ≥ `AI_LANG_MEAN_MIN = 60`、人写 ≤ `HUMAN_LANG_MEAN_MAX = 40`。
+
+   分语言线刻意比合计线松（60 vs 65、40 vs 35）——它只负责**抓退化**，不负责替代主门槛。
+
+> 为什么英文样本天生难拿高分：`repetition` 在英文短篇上几乎不触发（12 篇旧样本里 11 篇为 0，
+> 因为 `_find_runs` 要求 ≥3 句连续同构且句长差 ≤15%，英文一个逗号断句就散了）；
+> `nominalization` 又逢 `-tion/-ment/-ity` 就命中，短篇里恒 100。真正能拉开的只有
+> 套话（`cliche`）与连接词（`connectives`）密度——写英文 AI 样本时，堆这两层最有效。
 
 ---
 

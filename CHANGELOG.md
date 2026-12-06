@@ -37,6 +37,10 @@
   内置停用清单在 CLI 侧也始终生效。此前 `lex add` / `lex disable` 写进库后对自己无效
 - `services/lexicons.load_terms_by_refs()`：API 与 CLI 共用的词库解析入口（先按 id 再按名称，
   认不出的 ref 静默跳过）；`main.py` 与 CLI 写库前共用 `db/schema.py:init_schema()`
+- **corpus 补 12 篇英文 AI 样本**（`ai-en` 12 → 24，`ai-en` 均分 58.7 → 66.9）：此前 `ai-en`
+  单独算低于 65 的验收线，只是被中文样本拉过合计线。同时新增两条回归测试
+  `test_per_file_size`（四个语料文件各 ≥ 20 篇）与 `test_per_language_mean`
+  （每个语言单独 AI ≥ 60 / 人写 ≤ 40），让这类单侧退化不再能靠合计线糊过去
 
 ### 修复
 
@@ -79,7 +83,7 @@
 ### 文档
 - 重做中英文 README：卖点、真实截图、架构图、测试数据、设计取舍与已知限制
 - 新增改写 Diff 截图、静态架构图与社交预览图（`docs/assets/`）
-- 测试计数校准（以实测为准）：后端 180 passed / 1 skipped，前端 38 个 Vitest，e2e 26 例
+- 测试计数校准（以实测为准）：后端 182 passed / 1 skipped，前端 38 个 Vitest，e2e 26 例
   （`npx playwright test --list` 为准；`smoke.spec.ts` 里 5 个页面可达用例由 `for` 循环生成）
 
 ## [0.2.0] - 2026-11-23

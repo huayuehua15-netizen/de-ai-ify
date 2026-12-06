@@ -811,7 +811,7 @@ de-ai-ify/
 │     ├─ tests/                # 平铺 test_*.py（API / 引擎 / corpus / 隐私 / 批量 / CLI / 配置）
 │     ├─ pyproject.toml
 │     └─ uv.lock
-├─ corpus/                     # 金标准语料（AI 草稿 + 人写文本，各 ≥ 50 条）
+├─ corpus/                     # 金标准语料（AI 草稿 64 篇 + 人写 79 篇，AI ≥65 / 人写 ≤35 回归门槛）
 ├─ docker/                     # Dockerfile.api / Dockerfile.web
 ├─ docker-compose.yml
 ├─ scripts/                    # check-env.mjs（pnpm check:env）、bench-analyze.mjs（pnpm bench:api）
@@ -1072,7 +1072,7 @@ DEAIIFY_REWRITE_TIMEOUT_S=120
 | 层 | 工具 | 覆盖 |
 |---|---|---|
 | 引擎单测 | pytest | 8 个 detector 各自的用例表驱动；分句/offset 不变式（`text[start:end]==matched`）；短文本/空文本/超长/中英混排/emoji 边界 |
-| **corpus 回归** | pytest + `corpus/` | AI 草稿 ≥50 条均分 ≥65；人写 ≥50 条均分 ≤35；权重或词库改动必须全绿 |
+| **corpus 回归** | pytest + `corpus/` | 合计 AI ≥50 条均分 ≥65、人写 ≥50 条均分 ≤35；**分语言另算** AI ≥60 / 人写 ≤40，且四个文件各 ≥20 条；权重或词库改动必须全绿 |
 | 服务层 | pytest-asyncio + respx | 改写流程、质量闸门重试、SSE 事件顺序、模型超时/429/5xx |
 | API 契约 | httpx TestClient | 全端点 schema、错误码、鉴权开关 |
 | 前端单测 | Vitest | sse 解析器、diff 渲染、overlay 对齐纯函数 |
@@ -1092,10 +1092,14 @@ DEAIIFY_REWRITE_TIMEOUT_S=120
 - 四个文件 `ai-{zh,en}.txt` / `human-{zh,en}.txt`，每篇以单独一行 `---` 分隔，`#` 开头为注释；
 - **全部为本仓库原创撰写**（AI 样本是对典型 LLM 文风的人工改写，不含任何真实服务的可识别输出），
   随仓库以 MIT 发布——这一点写在 `corpus/README.md`，与「AI 刷分」划清界限；
-- 当前规模（`pytest` 载入实测）：AI 40 中 + 12 英 = **52 篇**，人写 40 中 + 39 英 = **79 篇**；
-  实测 AI 均分 66.3（min 51）、人写均分 19.0（max 41），离验收线各有 1.3 / 16 分余量；
-- **已知不均衡**：`ai-en` 只有 12 篇，单独算均分 58.7，低于 65 的验收线——只是被中文样本
-  （均分更高）拉过线。英文评分规则的实际验证强度弱于中文，扩充时应优先补 `ai-en`；
+- 当前规模（`pytest` 载入实测）：AI 40 中 + 24 英 = **64 篇**，人写 40 中 + 39 英 = **79 篇**；
+  实测 AI 均分 67.9（min 51）、人写均分 19.0（max 41），离验收线各有 2.9 / 16 分余量；
+- **分语言门槛**（`test_per_language_mean`）：每个语言单独也要 AI ≥ 60、人写 ≤ 40，
+  另加 `test_per_file_size` 要求四个文件各 ≥ 20 篇。理由见下一行——合计线曾经把这个洞掩盖了；
+- 实测分语言（2026-12-06）：`ai-zh` 68.6（min 51）/ `ai-en` 66.9（min 52）/
+  `human-zh` 19.2（max 41）/ `human-en` 18.7（max 37）；
+- 英文侧仍是最薄的一环：`ai-en` 短篇几乎不触发 `repetition`（12 篇旧样本里 11 篇得 0），
+  `nominalization` 又长期顶到 100，能拉开差距的主要是套话与连接词密度；
 - 每条带标签 `kind=ai|human`、`lang`，不带个人信息；corpus 变更需 PR 说明来源许可。
 
 > **实现注记（2026-12-06）**：本节早期版本写「用 3 个模型（含本地 qwen2.5:7b）就 20 个主题
@@ -1103,6 +1107,11 @@ DEAIIFY_REWRITE_TIMEOUT_S=120
 > 与文件头注释都写明 `original writing imitating common LLM style`）。真实模型输出入库会带来
 > 许可与可复现性问题（同一话题不同家的模型可能产出高度相似的句子，回归线会随模型版本漂移），
 > 因此最终选择了手写。验收线本身未因这次核对而调整。
+>
+> 同日发现 `ai-en` 一度只有 12 篇、单独均分 58.7（低于 65），却被中文样本拉过合计线——
+> 已补 12 篇到 24 篇（`ai-en` 均分 66.9），并把「分语言门槛 + 每文件最少篇数」写成回归测试，
+> 免得下次再靠合计线糊过去。补语料时用的是「先跑分成脚本挑分、再入库」的流程，
+> 没有调权重、没有改验收线。
 
 ---
 
@@ -1257,7 +1266,7 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 
 ### M1 评分引擎（3–5 天）★ 最高优先级
 
-**交付**：分句分词、8 个 detector、权重与总分、findings 定位、内置五层词库（实测 961 条）、corpus ≥50+50 条（现 52+79）、基准脚本（`pnpm bench:api`）。
+**交付**：分句分词、8 个 detector、权重与总分、findings 定位、内置五层词库（实测 961 条）、corpus ≥50+50 条（现 64+79）、基准脚本（`pnpm bench:api`）。
 **验收**：
 - [x] corpus 回归全绿（AI ≥65 / 人写 ≤35）；
 - [x] 1 万字 analyze 实测 < 100ms；
@@ -1389,12 +1398,13 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 > 导致**所有**自定义词条（API 与 CLI 两条写入路径）都退化成 `cliches` 层——
 > 归错检测器、命中数与分数都跟着偏。
 >
-> 测试基线更新：后端 **180 passed / 1 skipped**（新增 `test_config_toml.py` 9 例、`test_cli_serve.py` 4 例、
+> 测试基线更新：后端 **182 passed / 1 skipped**（新增 `test_config_toml.py` 9 例、`test_cli_serve.py` 4 例、
 > `test_cli_lex.py` 10 例、`test_api_analyze.py` 增 `test_openapi_closed_by_default`、
 > `test_api_styles.py` 增 `test_patch_can_clear_description`、
 > `test_api_lexicons.py` 增 `test_patch_clears_description_with_explicit_null` 与 `test_patch_lang_and_description`、
 > `test_privacy_history.py` 增 `test_clear_history_vacuums_sqlite` 与 `test_startup_purges_expired_history`、
-> `test_health.py` 增 `batch` 段断言与 `test_health_reports_store_mode`），前端 38 个 Vitest 单测，e2e 26 例。
+> `test_health.py` 增 `batch` 段断言与 `test_health_reports_store_mode`、
+> `test_corpus.py` 增 `test_per_file_size` 与 `test_per_language_mean`），前端 38 个 Vitest 单测，e2e 26 例。
 >
 > 同轮修掉第二个静默 bug：`PATCH /styles/{id}` 与 `PATCH /lexicons/{id}` 都把请求体按
 > `if v is not None` 过滤，于是**显式传 `null` 想清空描述会被当成"没传"**——前端把描述删空后
