@@ -478,8 +478,8 @@ feb1ee6  docs: 按 2026-12-02 的实际代码校准文档
 f921c44  feat(styles): 支持自定义改写风格（CRUD + 管理页 + CLI/批量）   ← 上一轮起点
 ```
 
-共 48 个提交（`git rev-list --count origin/main..HEAD` = 48，含上面的起点
-`f921c44`）。其中 `7ebff2c` 是主体：39 个文件，+1789/−112；`feb1ee6` 是文档校准，+279/−54。
+完整列表用 `git log --oneline origin/main..HEAD` 查（**计数别写死**：写一次就得改一次）。
+其中 `7ebff2c` 是主体：39 个文件，+1789/−112；`feb1ee6` 是文档校准，+279/−54。
 
 **提交信息怎么写**：本机 PowerShell 的 heredoc（`@"..."@`）在这里会报
 「字符串缺少终止符」，`echo "...\n..." | git commit -F -` 也会被 `\n` 原样写进去。
