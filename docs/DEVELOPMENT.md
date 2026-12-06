@@ -464,7 +464,7 @@ class Finding(BaseModel):
     matched: str            # 原文片段，用于前端回校验
     reason: str             # 人话解释，如 "套话短语，读者已免疫"
     suggestion: str         # 修改建议，如 "删掉，或换成具体结论"
-    severity: Literal["low", "mid", "high"]
+    severity: Literal["low", "mid", "high"]  # 只有 high/mid/low 三档，见下方注记
 ```
 
 约束：
@@ -473,6 +473,25 @@ class Finding(BaseModel):
 2. 同区间重叠 finding 合并，保留 severity 最高者；
 3. 每次 `analyze` 最多返回 200 条，按 severity 降序截断（性能与 UI 友好）；
 4. `reason`/`suggestion` 是**产品文案**，中英各一套，随词库维护。
+
+> **实现注记（2026-12-06）**：上面四条是按代码校过的，第 2、3、4 条都得补一句才准确
+> （`engine/analyze.py:_merge_findings()`）：
+>
+> - **第 2 条是任意区间重叠，不只是"同区间"**：判据是
+>   `cand.start < acc.end and acc.start < cand.end`——与已接受项**有交叠**就丢弃，
+>   保留先入的那个（先按 `(_SEVERITY_RANK, start, end)` 排序，所以是 severity 高的赢）。
+>   "同区间"只是重叠的一种特例，照字面实现会漏掉部分相交的情况；
+> - **第 3 条的顺序是"先按 severity 截断、再按位置返回"**：`_merge_findings()` 截到 200 条
+>   之后还会 `accepted.sort(key=lambda f: (f.start, f.end))`。前端拿到的是**位置有序**的
+>   数组，别指望它按严重程度排列，也别用它当"最严重的 200 条"以外的语义；
+> - **第 4 条只有 `nominalization` 真的有中英两套文案**（`nominalization.py:60-65` 按
+>   `ctx.lang == "zh"` 分支）。`cliche` / `connectives` / `template` / `repetition`
+>   四维的 `reason` / `suggestion` 是**硬编码中文**，英文文本也会返回中文解释——这是
+>   已记录的不一致，不是可配置项；真要做双语得给这四个检测器各加一次分支；
+> - 只有 5 个维度会产出 finding（cliche / connectives / nominalization / repetition /
+>   template）；`personal`、`vagueness`、`uniformity` 三个是纯分数维度，`findings=[]`——
+>   它们描述的是"整篇的均匀程度"或"某种信号缺失"，标不出具体区间，只能在
+>   `explanation` 里给计数；
 
 ### 5.6 词库体系
 
