@@ -960,7 +960,8 @@ de-ai-ify/
 │  │  ├─ lib/                  # api.ts sse.ts types.ts diff.ts styles.ts batch-split.ts
 │  │  │                        # batch-export.ts model-hint.ts selection.ts draft-limits.ts
 │  │  │                        # clipboard.ts draft-store.ts（手写契约，未做 codegen）
-│  │  ├─ e2e/                  # Playwright 七个 spec
+│  │  │                        # 每个纯逻辑模块旁边一个 *.test.ts（Vitest 91 例）
+│  │  ├─ e2e/                  # Playwright 十个 spec（41 例，含 helpers.ts 的假上游夹具）
 │  │  ├─ proxy.ts              # 服务端给 /api/* 补 Authorization（§7.5），浏览器零凭证
 │  │  └─ package.json
 │  └─ api/                     # Python 包 deaiify（uv 管理）
