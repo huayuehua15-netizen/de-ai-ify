@@ -183,6 +183,15 @@ def test_builtin_info_and_disable(db_client: TestClient) -> None:
     assert resp.json()["total"] >= 800
     assert resp.json()["disabled"] == []
 
+    # 只读浏览（§10.1）：清单必须真的给出来，且条数与 total 对得上
+    groups = resp.json()["groups"]
+    assert groups, "内置词条清单不能为空，否则用户没法知道自己要停用什么"
+    assert sum(g["count"] for g in groups) == resp.json()["total"]
+    for g in groups:
+        assert g["layer"] and g["lang"] in ("zh", "en")
+        assert len(g["terms"]) == g["count"]
+    assert any("综上所述" in g["terms"] for g in groups if g["layer"] == "cliches")
+
     resp = db_client.put(
         "/api/v1/lexicons/builtin/disabled",
         json={"terms": ["综上所述", "综上所述"], "disabled": True},

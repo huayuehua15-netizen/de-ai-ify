@@ -325,12 +325,13 @@ def test_history_limit_capped(db_client) -> None:
 
 
 def test_history_ttl_expiry(monkeypatch: pytest.MonkeyPatch, db_client) -> None:
-    """history_ttl_days → expires_at 有值；purge_expired 能清。"""
+    """optin 且落原文时 → expires_at 有值；purge_expired 能清。"""
     import httpx2 as hx2
 
     from deaiify.config import get_settings as gs
     from deaiify.services.history import purge_expired
 
+    monkeypatch.setenv("DEAIIFY_STORE", "optin")
     monkeypatch.setenv("DEAIIFY_HISTORY_TTL_DAYS", "7")
     monkeypatch.setenv("DEAIIFY_OPENAI_API_KEY", "sk-test")
     gs.cache_clear()
@@ -341,7 +342,7 @@ def test_history_ttl_expiry(monkeypatch: pytest.MonkeyPatch, db_client) -> None:
     registry.install_instance(OpenAIProvider(gs(), http_client=client))
 
     try:
-        _rewrite(db_client)
+        _rewrite(db_client, store=True)
         rows = run_async(query_all(RewriteHistory))
         assert rows[0].expires_at is not None
 
@@ -353,10 +354,35 @@ def test_history_ttl_expiry(monkeypatch: pytest.MonkeyPatch, db_client) -> None:
         assert run_async(purge_expired(_session())) == 1
         assert run_async(query_all(RewriteHistory)) == []
     finally:
+        monkeypatch.delenv("DEAIIFY_STORE", raising=False)
         monkeypatch.delenv("DEAIIFY_HISTORY_TTL_DAYS", raising=False)
         monkeypatch.delenv("DEAIIFY_OPENAI_API_KEY", raising=False)
         gs.cache_clear()
         registry._INSTANCES.clear()
+
+
+def test_history_ttl_ignored_in_never_mode(
+    monkeypatch: pytest.MonkeyPatch, rewrite_env: TestClient
+) -> None:
+    """never 模式（默认）不落原文，因此不写 expires_at——元数据行不该被 TTL 清掉。"""
+    from deaiify.config import get_settings as gs
+    from deaiify.services.history import purge_expired
+
+    monkeypatch.setenv("DEAIIFY_HISTORY_TTL_DAYS", "7")
+    gs.cache_clear()
+    assert gs().store == "never"
+
+    try:
+        _rewrite(rewrite_env, store=True)  # 请求勾了也不算数：never 优先级更高
+        rows = run_async(query_all(RewriteHistory))
+        assert len(rows) == 1
+        assert rows[0].stored_text is None
+        assert rows[0].expires_at is None
+        # 没有可过期的行 → purge 无事可做
+        assert run_async(purge_expired(_session())) == 0
+    finally:
+        monkeypatch.delenv("DEAIIFY_HISTORY_TTL_DAYS", raising=False)
+        gs.cache_clear()
 
 
 def _session():

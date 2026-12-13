@@ -115,6 +115,36 @@ def test_custom_and_disabled_lexicon() -> None:
         assert f.matched != "综上所述"
 
 
+def test_custom_term_weight_counts() -> None:
+    """自定义词条的 weight 要真的参与计分（§5.6「合并计权」）。"""
+    # 用足够长的文本，避免 cliche 分数被 clamp 到 100 而看不出权重差异
+    padding = "这条流水线每天处理三千单，退货率两个点，仓库在城东。" * 12
+    text = f"{padding}这个方案非常灵工味。"
+    base = analyze(text)
+    light = analyze(text, extra_terms=[Term("灵工味", "cliches", weight=1.0)])
+    heavy = analyze(text, extra_terms=[Term("灵工味", "cliches", weight=4.0)])
+    assert light.score > base.score
+    assert heavy.score > light.score
+    cliche_light = next(d for d in light.dimensions if d.id == "cliche")
+    cliche_heavy = next(d for d in heavy.dimensions if d.id == "cliche")
+    assert cliche_heavy.score > cliche_light.score
+    assert "加权 4.0" in cliche_heavy.explanation
+
+
+def test_nominalization_counts_suffix_words() -> None:
+    """§5.3 承诺的后缀 `化/性/度/率/力` 词要计入名词化（白名单内）。"""
+    heavy = (
+        "推进数字化转型，提升标准化水平，强化竞争力与影响力，"
+        "提高满意度与转化率，增强可持续性与前瞻性。"
+    )
+    result = analyze(heavy)
+    nom = next(d for d in result.dimensions if d.id == "nominalization")
+    assert nom.score > 0
+    matched = {f.matched for f in result.findings if f.dimension == "nominalization"}
+    assert "数字化" in matched
+    assert "竞争力" in matched
+
+
 def test_built_in_lexicon_size() -> None:
     assert built_in_count() >= 800, "M1 验收：内置词库 ≥800 条"
 

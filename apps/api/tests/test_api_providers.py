@@ -96,6 +96,66 @@ def test_delete(db_client: TestClient) -> None:
     assert db_client.get("/api/v1/providers").json() == []
 
 
+def test_disable_and_reenable(db_client: TestClient) -> None:
+    """停用是软开关：配置与密钥都留着，只是不再参与解析。"""
+    cfg = _create(db_client)
+    cid = cfg["id"]
+    assert cfg["enabled"] is True
+
+    resp = db_client.patch(f"/api/v1/providers/{cid}", json={"enabled": False})
+    assert resp.status_code == 200
+    assert resp.json()["enabled"] is False
+    assert resp.json()["has_key"] is True, "停用不该动密钥"
+
+    # 只改 enabled 时其它字段保持不变（exclude_unset 语义）
+    assert resp.json()["name"] == cfg["name"]
+    assert resp.json()["default_model"] == cfg["default_model"]
+
+    resp = db_client.patch(f"/api/v1/providers/{cid}", json={"enabled": True})
+    assert resp.status_code == 200
+    assert resp.json()["enabled"] is True
+
+
+def test_disabled_config_not_used_by_rewrite(db_client: TestClient) -> None:
+    """停用的供应商不能被指定给改写——否则前端下拉里点得到、请求必 404。"""
+    cfg = _create(db_client, name="A")
+    db_client.patch(f"/api/v1/providers/{cfg['id']}", json={"enabled": False})
+
+    resp = db_client.post(
+        "/api/v1/rewrite",
+        json={
+            "text": "这一步很关键。首先，我们要明确目标；其次，要拆解任务。",
+            "styles": ["natural"],
+            "model": {"provider_config_id": cfg["id"]},
+        },
+    )
+    assert resp.status_code == 404
+    body = resp.json()
+    assert body["error"]["code"] == "not_found"
+    assert "停用" in body["error"]["message"]
+
+
+def test_disabled_default_falls_back_to_env(db_client: TestClient) -> None:
+    """默认项被停用后，未指定 id 的请求不该悄悄用它（应视作没有 DB 配置）。"""
+    cfg = _create(db_client)
+    db_client.post(f"/api/v1/providers/{cfg['id']}/default")
+    db_client.patch(f"/api/v1/providers/{cfg['id']}", json={"enabled": False})
+
+    health = db_client.get("/api/v1/health").json()
+    # 只统计启用的行：停用后 count 归零，ready 由 env 兜底决定
+    assert health["providers"]["count"] == 0
+
+
+def test_set_default_reenables(db_client: TestClient) -> None:
+    """「设为默认」本身就是一次启用意图，否则会得到一个不可用的默认项。"""
+    cfg = _create(db_client)
+    db_client.patch(f"/api/v1/providers/{cfg['id']}", json={"enabled": False})
+    resp = db_client.post(f"/api/v1/providers/{cfg['id']}/default")
+    assert resp.status_code == 200
+    assert resp.json()["enabled"] is True
+    assert resp.json()["is_default"] is True
+
+
 def test_invalid_kind_rejected(db_client: TestClient) -> None:
     resp = db_client.post("/api/v1/providers", json={"name": "x", "kind": "nope"})
     assert resp.status_code == 422  # Literal 校验
