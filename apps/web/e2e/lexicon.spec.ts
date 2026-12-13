@@ -68,3 +68,49 @@ test.describe("自定义词库参与评分", () => {
     await request.delete(`/api/v1/lexicons/${lid}`);
   });
 });
+
+/**
+ * 内置词库只读浏览（docs §10.1）。
+ *
+ * 之前这里只有一个「共 961 条」的数字加一个手输框——用户想停用某条，
+ * 得先记住它的确切写法。清单出来之后，从页面上点开就能核对。
+ */
+test.describe("内置词库只读浏览", () => {
+  test("能展开清单，按层与关键词筛选，并能从清单里停用/恢复", async ({ page, request }) => {
+    // 前置：确保要操作的那条没被别的用例停用（停用是全库共享状态）
+    await request.put("/api/v1/lexicons/builtin/disabled", {
+      data: { terms: ["综上所述"], disabled: false },
+    });
+
+    await page.goto("/lexicon");
+    // 锚点用 data-testid：按钮文案会随展开状态在「浏览词条清单」/「收起词条清单」
+    // 之间切换，用文字定位在点过之后就再也匹配不上了。
+    const toggle = page.getByTestId("builtin-browse-toggle");
+    await expect(toggle).toBeVisible({ timeout: 20_000 });
+
+    // 清单默认收起：不点就不该有词条正文占地方
+    await expect(page.getByTestId("builtin-group-cliches:zh")).toHaveCount(0);
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    // 层分片按 layer 给，点「套话短语」后该组自动展开。
+    // 用 testid 而不是文字：层筛选 chip 与分组头都叫「套话短语」，文字会撞两处。
+    await page.getByTestId("builtin-layer-cliches").click();
+    await page.getByTestId("builtin-group-cliches:zh").click();
+    await expect(page.getByText("综上所述", { exact: true })).toBeVisible();
+
+    // 关键词筛选：留下的必须真的含关键词
+    await page.getByLabel("筛选内置词条").fill("综上");
+    await expect(page.getByText("综上所述", { exact: true })).toBeVisible();
+
+    // 从面板下方的手输框停用这个词：清单里对应 chip 应该划掉
+    await page.getByPlaceholder("输入要停用的词").fill("综上所述");
+    await page.getByRole("button", { name: "停用", exact: true }).click();
+    await expect(page.getByRole("button", { name: "综上所述 ✕" })).toBeVisible();
+
+    // 点已停用 chip 恢复
+    await page.getByRole("button", { name: "综上所述 ✕" }).click();
+    await expect(page.getByRole("button", { name: "综上所述 ✕" })).toHaveCount(0);
+  });
+});

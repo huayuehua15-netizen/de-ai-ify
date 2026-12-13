@@ -84,6 +84,21 @@ export function SettingsPage() {
     }
   };
 
+  /** 停用/启用：停用后该供应商不再出现在工作台与批量的下拉里（后端 resolve 也会拒）。 */
+  const handleToggleEnabled = async (cfg: ProviderConfig) => {
+    setBusy(true);
+    try {
+      const next = await updateProviderConfig(cfg.id, { enabled: !cfg.enabled });
+      // 局部替换而不是整表 reload：避免把用户正在编辑的视图状态冲掉
+      setConfigs((prev) => prev.map((c) => (c.id === next.id ? next : c)));
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-5 py-7">
       <header className="rule-double flex flex-wrap items-end justify-between gap-3 pb-3">
@@ -129,21 +144,50 @@ export function SettingsPage() {
             ) : (
               <ul className="flex flex-col">
                 {configs.map((cfg) => (
-                  <li key={cfg.id} className="border-t border-rule first:border-t-0">
+                  <li
+                    key={cfg.id}
+                    className="flex items-center gap-1 border-t border-rule first:border-t-0"
+                  >
                     <button
                       type="button"
                       onClick={() => setView({ mode: "edit", cfg })}
-                      className="flex w-full items-center gap-2 border-l-2 border-l-transparent py-2 pl-2 text-left transition-colors hover:border-l-vermilion hover:bg-paper-sunk/60"
+                      className="flex min-w-0 flex-1 items-center gap-2 border-l-2 border-l-transparent py-2 pl-2 text-left transition-colors hover:border-l-vermilion hover:bg-paper-sunk/60"
                     >
                       <span
                         className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                          cfg.has_key || cfg.kind === "ollama" ? "bg-moss" : "bg-amber"
+                          cfg.enabled
+                            ? cfg.has_key || cfg.kind === "ollama"
+                              ? "bg-moss"
+                              : "bg-amber"
+                            : "bg-ink-faint/40"
                         }`}
                       />
-                      <span className="display flex-1 truncate text-[13px]">{cfg.name}</span>
+                      <span
+                        className={`display min-w-0 flex-1 truncate text-[13px] ${
+                          cfg.enabled ? "" : "text-ink-faint line-through decoration-ink-faint/50"
+                        }`}
+                      >
+                        {cfg.name}
+                      </span>
                       {cfg.is_default && (
-                        <span className="seal px-1 py-px text-[9px]">默认</span>
+                        <span className="seal shrink-0 px-1 py-px text-[9px]">默认</span>
                       )}
+                      {!cfg.enabled && (
+                        <span className="shrink-0 text-[9.5px] text-ink-faint">已停用</span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleToggleEnabled(cfg)}
+                      title={
+                        cfg.enabled
+                          ? "停用后不再出现在改写下拉里（配置与密钥都还在）"
+                          : "恢复启用"
+                      }
+                      className="shrink-0 border-b border-dotted border-ink-faint px-1 py-0.5 text-[10px] text-ink-faint transition-colors hover:border-ink hover:text-ink disabled:opacity-40"
+                    >
+                      {cfg.enabled ? "停用" : "启用"}
                     </button>
                   </li>
                 ))}
@@ -233,6 +277,16 @@ function DefaultSummary({
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2 text-[12px]">
           <dt className="text-ink-faint">名称</dt>
           <dd className="display text-[13px]">{current.name}</dd>
+          <dt className="text-ink-faint">状态</dt>
+          <dd>
+            {current.enabled ? (
+              <span className="text-moss">已启用</span>
+            ) : (
+              <span className="text-ink-faint">
+                已停用 —— 改写时不会使用（在本页左侧点「启用」恢复）
+              </span>
+            )}
+          </dd>
           <dt className="text-ink-faint">类型</dt>
           <dd>{KIND_LABEL[current.kind] ?? current.kind}</dd>
           <dt className="text-ink-faint">端点</dt>
@@ -259,9 +313,11 @@ function DefaultSummary({
                   type="button"
                   disabled={busy}
                   onClick={() => onSetDefault(c)}
+                  title={c.enabled ? undefined : "该供应商已停用；设为默认会自动重新启用"}
                   className="btn btn-line py-1"
                 >
                   设为默认：{c.name}
+                  {c.enabled ? "" : "（已停用）"}
                 </button>
               ))}
           </div>

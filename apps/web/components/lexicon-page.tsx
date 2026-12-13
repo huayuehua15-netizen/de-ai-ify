@@ -5,7 +5,8 @@
  *
  * 两块内容：
  *   ① 自定义词库：CRUD、导入导出、词条增删
- *   ② 内置词库：显示总数、停用/恢复条目（停用后该词不再参与评分）
+ *   ② 内置词库：总数、只读词条清单（按语种/层折叠 + 筛选）、停用/恢复条目
+ *      —— 停用后该词不再参与评分；没有清单时用户只能凭记忆默写原词。
  *
  * 词条归属 layer 决定喂给引擎哪个检测器——UI 里用中文名而非 id，
  * 避免用户面对 cliches/connectives 这类内部标识。
@@ -111,7 +112,7 @@ export function LexiconPage() {
           <p className="label-caps">Lexicons</p>
           <h1 className="display mt-1 text-[24px]">词库管理</h1>
           <p className="mt-1 max-w-[56ch] text-[12px] leading-relaxed text-ink-soft">
-            自定义词库参与评分；内置词库可停用条目。改动即时生效，无需重启。
+            自定义词库参与评分；内置词库可浏览、停用条目。改动即时生效，无需重启。
           </p>
         </div>
         <Link href="/" className="btn btn-line">
@@ -277,6 +278,35 @@ function BuiltinPanel({
   onChange: (terms: string[], disabled: boolean) => Promise<void>;
 }) {
   const [input, setInput] = useState("");
+  const [browsing, setBrowsing] = useState(false);
+  const [lang, setLang] = useState<"zh" | "en">("zh");
+  const [layer, setLayer] = useState<string>("");
+  const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+
+  const groups = info.groups ?? [];
+  const langs = Array.from(new Set(groups.map((g) => g.lang)));
+  const layers = Array.from(new Set(groups.map((g) => g.layer)));
+  const activeLang = langs.includes(lang) ? lang : (langs[0] ?? "zh");
+
+  const disabledSet = new Set(info.disabled);
+  const q = query.trim().toLowerCase();
+  const visible = groups
+    .filter((g) => g.lang === activeLang && (!layer || g.layer === layer))
+    .map((g) => ({
+      ...g,
+      shown: q ? g.terms.filter((t) => t.toLowerCase().includes(q)) : g.terms,
+    }))
+    .filter((g) => g.shown.length > 0);
+
+  const toggleGroup = (key: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   return (
     <div className="sheet px-3 py-3">
@@ -284,6 +314,131 @@ function BuiltinPanel({
       <p className="mt-1 mb-2 text-[10.5px] leading-snug text-ink-faint">
         共 <span className="num">{info.total}</span> 条。停用后该词不再扣分（对所有人生效）。
       </p>
+
+      {/* 只读浏览：此前这里只给一个总数，用户要停用某条得凭记忆默写出原词 */}
+      {groups.length > 0 && (
+        <div className="mb-2 border-b border-rule pb-2">
+          <button
+            type="button"
+            onClick={() => setBrowsing((v) => !v)}
+            aria-expanded={browsing}
+            // 展开后按钮文字会从「浏览词条清单」变成「收起词条清单」，用文字定位的
+            // 用例会在点完之后失效（元素还在，可访问名变了）。测试改用这个固定锚点。
+            data-testid="builtin-browse-toggle"
+            className="flex w-full items-center justify-between text-[11.5px] text-ink-soft hover:text-ink"
+          >
+            <span>{browsing ? "收起词条清单" : "浏览词条清单（只读）"}</span>
+            <span className="num text-[10.5px] text-ink-faint">{browsing ? "▾" : "▸"}</span>
+          </button>
+
+          {browsing && (
+            <div className="mt-2 flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-1">
+                {langs.map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    aria-pressed={activeLang === g}
+                    onClick={() => setLang(g as "zh" | "en")}
+                    className={`border px-1.5 py-px text-[10.5px] ${
+                      activeLang === g
+                        ? "border-ink bg-ink text-paper"
+                        : "border-rule-strong text-ink-soft hover:border-ink-soft"
+                    }`}
+                  >
+                    {g === "zh" ? "中文" : "英文"}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  aria-pressed={layer === ""}
+                  onClick={() => setLayer("")}
+                  data-testid="builtin-layer-all"
+                  className={`border px-1.5 py-px text-[10.5px] ${
+                    layer === ""
+                      ? "border-ink bg-ink text-paper"
+                      : "border-rule-strong text-ink-soft hover:border-ink-soft"
+                  }`}
+                >
+                  全部层
+                </button>
+                {layers.map((l) => (
+                  <button
+                    key={l}
+                    type="button"
+                    aria-pressed={layer === l}
+                    onClick={() => setLayer(l)}
+                    data-testid={`builtin-layer-${l}`}
+                    className={`border px-1.5 py-px text-[10.5px] ${
+                      layer === l
+                        ? "border-ink bg-ink text-paper"
+                        : "border-rule-strong text-ink-soft hover:border-ink-soft"
+                    }`}
+                  >
+                    {LAYER_LABEL[l] ?? l}
+                  </button>
+                ))}
+              </div>
+
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="筛选词条…"
+                aria-label="筛选内置词条"
+                className="field py-1 text-[11.5px]"
+              />
+
+              <div className="flex max-h-64 flex-col gap-1.5 overflow-y-auto">
+                {visible.length === 0 && (
+                  <p className="py-2 text-center text-[10.5px] text-ink-faint">没有匹配的词条</p>
+                )}
+                {visible.map((g) => {
+                  const key = `${g.layer}:${g.lang}`;
+                  const open = expanded.has(key) || Boolean(q);
+                  return (
+                    <div key={key}>
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(key)}
+                        aria-expanded={open}
+                        // 分组头和上方的层筛选 chip 用的是同一个标签文字，按可访问名
+                        // 定位会撞成两处；给分组头一个稳定 id 供 e2e 精确定位。
+                        data-testid={`builtin-group-${key}`}
+                        className="flex w-full items-center justify-between text-[10.5px] text-ink-faint hover:text-ink-soft"
+                      >
+                        <span>
+                          {LAYER_LABEL[g.layer] ?? g.layer}
+                          <span className="num ml-1">
+                            {q ? `${g.shown.length}/${g.count}` : g.count}
+                          </span>
+                        </span>
+                        <span>{open ? "▾" : "▸"}</span>
+                      </button>
+                      {open && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {g.shown.map((t) => (
+                            <span
+                              key={t}
+                              className={`border px-1 py-px text-[10px] ${
+                                disabledSet.has(t)
+                                  ? "border-rose/40 text-ink-faint line-through"
+                                  : "border-rule-strong text-ink-soft"
+                              }`}
+                            >
+                              {t}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="flex gap-1.5">
         <input
           value={input}

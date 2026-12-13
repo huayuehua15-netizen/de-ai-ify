@@ -152,8 +152,10 @@ export function Workspace() {
       .then((configs) => {
         if (cancelled) return;
         setProviderConfigs(configs);
-        // 默认选中：默认供应商（后端 is_default）> 第一个
-        const def = configs.find((c) => c.is_default) ?? configs[0];
+        // 默认选中：默认供应商（后端 is_default）> 第一个 —— 只在启用项里挑。
+        // 默认项被停用时若仍选中它，改写会被后端按「不存在或已停用」404 拒掉。
+        const usable = configs.filter((c) => c.enabled);
+        const def = usable.find((c) => c.is_default) ?? usable[0];
         if (def) {
           setSelectedConfigId(def.id);
           setSelectedModel(def.default_model ?? "");
@@ -230,9 +232,9 @@ export function Workspace() {
 
   /* —— 草稿写入：节流 800ms ——
      逐字符写 localStorage 是同步 IO，长文上会拖慢输入。清空/过短时
-     `saveDraft` 自己会删键，这里不用特判。 */
+     `saveDraft` 自己会删键，所以这里**不能**提前 return —— 早退会让
+     「删键」永远跑不到，用户手动清空后刷新仍会恢复出旧草稿。 */
   useEffect(() => {
-    if (!text.trim()) return;
     const timer = setTimeout(() => saveDraft(text), 800);
     return () => clearTimeout(timer);
   }, [text]);
@@ -326,7 +328,9 @@ export function Workspace() {
           model: {
             provider: activeConfig?.kind ?? null,
             name: selectedModel || activeConfig?.default_model || null,
-            provider_config_id: selectedConfigId,
+            // 用 activeConfig.id 而不是原始 state：选中项若已被停用（另开一页关掉的），
+            // activeConfig 为 null，这里就该退回后端默认，而不是把停用 id 发过去换 404
+            provider_config_id: activeConfig?.id ?? null,
           },
           gate: true,
           // 词库：与评分同源，保证「优化后的分」和面板上的分是同一套标准
@@ -414,7 +418,6 @@ export function Workspace() {
   }, [
     canRewrite,
     activeConfig,
-    selectedConfigId,
     selectedModel,
     selectedStyles,
     text,
@@ -687,20 +690,21 @@ export function Workspace() {
               onChange={(e) => {
                 const id = e.target.value;
                 setSelectedConfigId(id || null);
-                const cfg = providerConfigs.find((c) => c.id === id);
+                const cfg = enabledConfigs.find((c) => c.id === id);
                 setSelectedModel(cfg?.default_model ?? "");
               }}
               title={modelHint ?? undefined}
               className="field w-[150px] shrink-0 py-1 text-[11.5px]"
             >
               <option value="">模型：默认供应商</option>
-              {providerConfigs.map((c) => (
+              {/* 只列启用项：停用的供应商后端一律按 404 拒，放进下拉就是给用户挖坑 */}
+              {enabledConfigs.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                   {c.is_default ? "（默认）" : ""}
                 </option>
               ))}
-              {providerConfigs.length === 0 && (
+              {enabledConfigs.length === 0 && (
                 <option value="" disabled>
                   未配置供应商 → 去「模型设置」
                 </option>

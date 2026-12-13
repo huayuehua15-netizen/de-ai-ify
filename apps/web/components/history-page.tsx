@@ -13,7 +13,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import Link from "next/link";
 
-import { clearHistory, deleteHistoryItem, fetchHistory } from "@/lib/api";
+import { clearHistory, deleteHistoryItem, fetchHealth, fetchHistory } from "@/lib/api";
 import type { HistoryItem } from "@/lib/types";
 
 /** 每页条数。后端单次上限 200，取 50 是「一屏半」的量：够看，又不至于首屏很慢。 */
@@ -60,6 +60,16 @@ export function HistoryPage() {
    */
   const offsetRef = useRef(0);
 
+  /**
+   * 后端的存储模式（`never` | `optin`）。
+   *
+   * 必须问 `/health` 而不是从记录里猜：`stored_text` 全为 null 有两种完全不同的
+   * 原因——① 服务端是 never（隐私模式，本页就该显示"看不到原文是设计"）；
+   * ② 服务端是 optin 但这些记录当时没勾「保存这次原文」。猜错会把②说成"隐私模式"，
+   * 让用户以为系统坏了。拿不到就置 null，两种情况都不硬判。
+   */
+  const [storeMode, setStoreMode] = useState<string | null>(null);
+
   const reload = useCallback(async () => {
     try {
       const page = await fetchHistory(PAGE_SIZE, 0);
@@ -71,6 +81,13 @@ export function HistoryPage() {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
+    }
+    // 存储模式单独拉：它拿不到不该把历史列表一起打成错误态
+    try {
+      const h = await fetchHealth();
+      if (typeof h.store_mode === "string") setStoreMode(h.store_mode);
+    } catch {
+      // 忽略：storeMode 保持 null，页面上不显示隐私判断
     }
   }, []);
 
@@ -129,7 +146,12 @@ export function HistoryPage() {
     }
   };
 
+  /** 已加载记录里是否有原文——只说明"有没有"，不说明"为什么没有" */
   const hasAnyText = items.some((i) => i.stored_text);
+  /** 服务端确实是 never：没原文是设计，不是漏存 */
+  const isNeverMode = storeMode === "never";
+  /** 服务端是 optin 但有记录没原文：那次没勾「保存这次原文」，是正常选项 */
+  const optinUnused = storeMode === "optin" && items.length > 0 && !hasAnyText;
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-5 py-7">
@@ -140,7 +162,9 @@ export function HistoryPage() {
           <p className="mt-1 text-[12px] text-ink-soft">
             {hasAnyText
               ? "已开启保存原文（optin）。可随时一键清空，清空后 SQLite 会回收文件页。"
-              : "隐私模式：只记录分数与哈希，不保存原文内容。"}
+              : isNeverMode
+                ? "隐私模式：只记录分数与哈希，不保存原文内容。"
+                : "只记录分数、字数与哈希；原文是否保存取决于每次改写时的勾选。"}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -165,8 +189,9 @@ export function HistoryPage() {
 
       {cleared !== null && <div className="alert alert-moss">已删除 {cleared} 条历史记录。</div>}
 
-      {/* 隐私模式说明：never 模式下"看不到原文"是设计，必须说清而不是留空 */}
-      {!hasAnyText && items.length > 0 && (
+      {/* 隐私说明：only 在**确实**是 never 且已有记录时出现。
+          optin 下"没勾保存"是正常选项，不能挂这条告示，否则用户会以为配置坏了。 */}
+      {isNeverMode && items.length > 0 && !hasAnyText && (
         <div className="alert alert-sky">
           <strong className="font-semibold">看不到原文是设计如此。</strong>
           当前为隐私模式（
@@ -177,6 +202,14 @@ export function HistoryPage() {
           <code className="border border-sky/40 px-1 font-mono text-[11px]">DEAIIFY_STORE</code>{" "}
           设为 <code className="border border-sky/40 px-1 font-mono text-[11px]">optin</code>{" "}
           并重启 API，再回编辑器勾选顶栏的「保存这次原文」。
+        </div>
+      )}
+
+      {/* optin 却全都没原文：不是错，是当时没勾。说清勾在哪里，别让人反复刷新 */}
+      {optinUnused && (
+        <div className="alert alert-sky">
+          这些记录都没有原文：后端已开启 <code className="font-mono text-[11px]">optin</code>
+          ，但每次改写时要在编辑器顶栏勾选「保存这次原文」才会落库。
         </div>
       )}
 

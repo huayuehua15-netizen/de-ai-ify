@@ -165,9 +165,19 @@ export interface Lexicon {
   updated_at: string | null;
 }
 
+/** 内置词库分组（只读浏览用）：一个 layer × 一个语种一组，terms 原样给正文 */
+export interface BuiltinGroup {
+  layer: string;
+  lang: string;
+  count: number;
+  terms: string[];
+}
+
 export interface BuiltinInfo {
   total: number;
   disabled: string[];
+  /** 内置词条清单（docs §10.1「内置词库只读浏览」）；老后端可能不返回 */
+  groups?: BuiltinGroup[];
 }
 
 /* —— 改写历史（M4）—— */

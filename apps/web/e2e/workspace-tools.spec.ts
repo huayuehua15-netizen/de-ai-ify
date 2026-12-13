@@ -69,6 +69,27 @@ test.describe("工作台工具：复制 / 重新评分 / 草稿", () => {
     await expect(page.getByText(/已恢复上次未完成的草稿/)).toHaveCount(0);
   });
 
+  test("手动清空正文后刷新，不该再弹回旧草稿", async ({ page }) => {
+    // 「清空」按钮走的是 handleClearText（显式 clearDraft），这条路一直是通的；
+    // 真正的坑是用户自己按 Backspace/Ctrl+A+Delete 把正文删光——写入 effect 里
+    // 曾经有个 `if (!text.trim()) return` 的提前返回，让 saveDraft 的删键分支
+    // 永远跑不到，于是刷新后旧草稿又回来了。
+    await page.goto("/");
+    await page.locator("textarea").fill(AI_TEXT);
+    await page.waitForFunction(() => localStorage.getItem("deaiify:draft:v1") !== null, null, {
+      timeout: 5_000,
+    });
+
+    await page.locator("textarea").fill("");
+    await page.waitForFunction(() => localStorage.getItem("deaiify:draft:v1") === null, null, {
+      timeout: 5_000,
+    });
+
+    await page.reload();
+    await expect(page.locator("textarea")).toHaveValue("");
+    await expect(page.getByText(/已恢复上次未完成的草稿/)).toHaveCount(0);
+  });
+
   test("草稿：刷新后正文回来，且能给一条可丢弃的提示", async ({ page }) => {
     await page.goto("/");
     await page.locator("textarea").fill(AI_TEXT);
