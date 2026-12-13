@@ -1565,9 +1565,10 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 - [x] 未配置模型时评分可用、改写有引导；
 - [x] 中文 IME 输入、粘贴万字不卡顿（输入延迟 < 50ms）。
 
-> **实现注记（2026-12-06 校准）**：`apps/web/e2e/` 七个 spec 共 **32 例**
-> （`npx playwright test --list` 实测：smoke 11 / editor 6 / rewrite 4 / privacy 3 /
-> batch 4 / lexicon 2 / styles 2），接进 CI 的 `web` job。
+> **实现注记（2026-12-13 校准）**：`apps/web/e2e/` 十个 spec 共 **41 例**
+> （`npx playwright test --list` 实测：smoke 11 / editor 6 / batch 4 / rewrite 4 /
+> workspace-tools 4 / history-paging 3 / privacy 3 / batch-retry 2 / lexicon 2 / styles 2），
+> 接进 CI 的 `web` job。
 >
 > - `smoke.spec.ts`（11 例）：**首屏与评分** 6 例——首屏元素齐全 / 粘贴后出总分与八维与
 >   命中列表 / 示例文本一键填入 / 命中卡片与原文高亮联动 / 清空复位 / 全选删除能清空全文；
@@ -1605,6 +1606,27 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 >   新建态下也没有删除按钮。
 >   第 1 例顺带钉住 §15 M5 记的那个静默 bug：`PATCH /styles` 曾按 `if v is not None` 过滤，
 >   显式传 `null` 想清空描述会被当成「没传」，前端把描述删空后保存成功却什么都没变。
+> - `workspace-tools.spec.ts`（4 例，2026-12-13 补）：工作台三件日常事——「复制全文」后用
+>   `navigator.clipboard.readText()` 核对剪贴板里真的是那段文本（不是"按钮变了个色"）、
+>   「清空」把正文与评分一起清掉且 `localStorage` 里的草稿键也消失、草稿刷新后正文回来并给出
+>   一条可丢弃的提示、单版本「重新评分」只刷新 Δ 而正文与 gate 结论不动。
+> - `history-paging.spec.ts`（3 例，2026-12-13 补）：先灌 60 条再翻页——首屏恰好 50 行且底部写
+>   「已加载最近 50 条记录，还有更早的记录未显示」→「加载更多」后行数增加、第一行没被换掉、
+>   全部 `data-id` 互不重复；删一行是**就地摘掉**（条数 −1、第二行升到第一且 id 不变），
+>   不是整页重拉回 50 条；`offset=100000` 返回空数组而不是报错。
+> - `batch-retry.spec.ts`（2 例，2026-12-13 补）：用假上游的 `[[FAIL]]` 造出 1 段失败 →
+>   进度面板出现「重试失败的 1 段」→ 点了只重跑那一条（成功的那条不被重跑）→ 任务详情不会
+>   出现「失败 N 条 + 进度 100%」这种自相矛盾的状态。
+>
+> **e2e 里踩到的三个坑**（都写进用例注释了）：
+> 1. `window.confirm` 在 Playwright 里**默认被 dismiss**。凡是被 `confirm()` gate 住的操作
+>    （删历史、删词库），用例必须先 `page.on("dialog", d => d.accept())`，否则点删除等于没点，
+>    表现是"行数一直不变"——很像功能 bug，实测等了 15s 才失败。
+> 2. 别拿可见文本当去重指纹。历史表的「时间 + 模型 + 字数」拼起来会撞，
+>    `new Set(innerText).size < 行数` 并不代表有重复行；为此给 `<tr>` 加了 `data-id`。
+> 3. Δ 徽标**晚于**「采纳」按钮出现（Δ 是随后的 `score` 帧才填的）。`rewrite.spec.ts` 原来在
+>    `采纳` 可见后立刻 `allTextContents()` 抓 `^-?\d+$`，偶发为空；改成等 `getByTitle("AI 味下降")`
+>    出现再读。
 >
 > **假上游**：`.github/scripts/fake_upstream.py`（标准库 http.server，零依赖）提供
 > `/v1/models` 与 `/v1/chat/completions`（含 SSE），用 `[[FAIL]]`/`[[SLOW]]` 标记可注入
@@ -1615,7 +1637,7 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 > - **零浏览器下载**：用 `channel: "chrome"` 复用系统/runner 预装的 Chrome，
 >   `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`，额外依赖只有 18MB JS 包。
 > - CI 里 e2e 单独起 API（`lite` 模式：SQLite + 进程内队列，无需 PG/Redis），
->   `DEAIIFY_RATE_LIMIT_PER_MIN=600`——默认 60 次/分钟会被 32 个用例打爆成 429，
+>   `DEAIIFY_RATE_LIMIT_PER_MIN=600`——默认 60 次/分钟会被 41 个用例打爆成 429，
 >   表现为「评分面板不出现」的假失败（实测 200×51 / 429×24）。
 >
 > **本段修掉的两个真实缺陷**（写 e2e 才暴露）：
@@ -1683,10 +1705,11 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 > `test_health.py` 增 `batch` 段断言与 `test_health_reports_store_mode`、
 > `test_corpus.py` 增 `test_per_file_size` 与 `test_per_language_mean`、
 > `test_weights.py` 15 例：覆盖文件生效 / 归一化 / 改文件不必重启 / 带 BOM 也能读 /
-> 缺文件·坏 JSON·未知维度·负数·非数字·Σw≤0·非对象七类拒绝 / `doctor` 两条），前端 77 个 Vitest 单测（新增
+> 缺文件·坏 JSON·未知维度·负数·非数字·Σw≤0·非对象七类拒绝 / `doctor` 两条），前端 77 → **91** 个 Vitest 单测（2026-12-13 补 `lib/draft-store.test.ts` 14 例：版本不符 / 坏 JSON / 配额抛错 / 过短删键 / 节流；新增
 > `lib/batch-export.test.ts` 17 例：导出条目过滤、包裹拼装、文件名净化；`lib/model-hint.test.ts` 7 例：
 > 本地模型判定与耗时提示文案；`lib/selection.test.ts` 6 例：风格/词库多选的上限与置灰判定；
-> `lib/draft-limits.test.ts` 9 例：单条超限下标与拦截文案），e2e 32 例。
+> `lib/draft-limits.test.ts` 9 例：单条超限下标与拦截文案），e2e **41 例**（2026-12-13 又补
+> `workspace-tools` 4 / `history-paging` 3 / `batch-retry` 2）。
 >
 > 同轮修掉第二个静默 bug：`PATCH /styles/{id}` 与 `PATCH /lexicons/{id}` 都把请求体按
 > `if v is not None` 过滤，于是**显式传 `null` 想清空描述会被当成"没传"**——前端把描述删空后
