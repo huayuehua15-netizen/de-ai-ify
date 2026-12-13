@@ -10,8 +10,8 @@
 
 | 项 | 值 |
 |---|---|
-| 分支 | `main`，领先 `origin/main`（**未 push**） |
-| 最新提交 | 见 §6 的清单 |
+| 分支 | `main`，与 `origin/main` 差 1 个提交（本地截图提交，**未 push**；上一批已推送） |
+| 最新提交 | `git log --oneline origin/main..HEAD` 才是权威，别抄这里 |
 | 工作树 | 干净（`git status --porcelain -uall` 为空） |
 | 应用版本 | `0.2.0`（`package.json` / `apps/api/pyproject.toml` 一致） |
 | 引擎版本 | `engine_version = 1.0.0`（`apps/api/src/deaiify/engine/version.py`，独立于应用版本） |
@@ -426,7 +426,7 @@ node node_modules/@playwright/test/cli.js test
 
 ---
 
-## 6. 本轮提交清单（未 push）
+## 6. 上一轮的提交清单（已 push，仅作历史参考）
 
 ```
 7e996d5  feat(batch): 批量页按条拦超字数上限的条目
@@ -478,7 +478,9 @@ feb1ee6  docs: 按 2026-12-02 的实际代码校准文档
 f921c44  feat(styles): 支持自定义改写风格（CRUD + 管理页 + CLI/批量）   ← 上一轮起点
 ```
 
-完整列表用 `git log --oneline origin/main..HEAD` 查（**计数别写死**：写一次就得改一次）。
+**这份清单是历史快照，不要当成"待推送"的待办**：上面这一批已经在 2026-12-07 推送过，
+现在未推送的提交只有本轮新增的那几条。权威计数永远用 `git log --oneline origin/main..HEAD`
+查（**别写死数字**：写一次就得改一次）。
 其中 `7ebff2c` 是主体：39 个文件，+1789/−112；`feb1ee6` 是文档校准，+279/−54。
 
 **提交信息怎么写**：本机 PowerShell 的 heredoc（`@"..."@`）在这里会报
