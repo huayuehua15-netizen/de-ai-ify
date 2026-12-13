@@ -58,6 +58,37 @@
   文件坏掉时以退出码 2 失败——「改完权重到底生效没有」从此可验证（`tests/test_weights.py` 15 例；含带 BOM 的配置文件也能读——
   Windows 记事本与 `Set-Content -Encoding UTF8` 都会写 BOM，用 `utf-8` 硬读会把合法配置报成
   `Unexpected UTF-8 BOM`）
+- **工作台补上「复制」**：`apps/web/lib/clipboard.ts` 导出 `copyText()` / `downloadText()`，编辑区下方
+  「复制全文」、版本 Tabs 旁「复制这一版」（批量页原有的一套实现抽出来两处共用）。`navigator.clipboard`
+  在非安全上下文（自建部署常见的 `http://192.168.x.x:3000`）下是 `undefined`，直接用会静默失败，
+  所以补了 `document.execCommand("copy")` 兜底，两条都失败才提示「改用导出」。提示走独立的
+  `copyNotice`（绿色 `role="status"`，2.6s 自散）——**复制不代表采纳**，塞进 `adoptedFrom` 会让
+  「已采纳」在复制后消失
+- **单版本「重新评分」**：对已完成正文再跑一次 `POST /analyze`。SSE 里的 `score` 帧是服务端在闸门
+  那一刻、用**当次请求的词库**算出来的，用户在页面上改了词库它不会变；重评分用**当前**词库组合，
+  所以分数会真的动，而且纯本地、不花模型 token。只刷新 `scoreAfter` / `delta`，正文、gate 结论、
+  `attempts` 一概不动；`scoreBefore` 缺失时保留原 `delta`，不凭空造一个。同一时刻只允许一版在算
+  （`rescoringRef` 做重入闸——state 更新是异步的，连点会同时进两次）
+- **本地草稿持久化**（`apps/web/lib/draft-store.ts`，`DRAFT_KEY = "deaiify:draft:v1"`）：刷新页面正文
+  还在。只存正文不存评分结果（评分本地算的，重算比缓存可信；`findings` 的下标与正文是一对，
+  缓存后错位会让高亮标到别处）；写入节流 800ms（`localStorage` 是同步 IO），`text.trim().length < 8`
+  时删键而不是存空串；恢复走「挂载后 `setTimeout(0)` 再读」避免 hydration 不一致，恢复后给一条可
+  「知道了 / 丢掉草稿」的提示条
+- **历史页可以往回翻**：`GET /history` 新增 `offset`（`Query(ge=0)`，契约仍是裸数组），前端改成
+  「加载更多」：拿满一页就认为可能还有下一页，`offsetRef` 记已加载条数（`ref` 而不是读 `items.length`，
+  `await` 之后要的是**发请求那一刻**的 offset），追加时按 `id` 去重（翻页期间有新记录写入时 offset 会
+  错位）；删单条时**就地摘掉这一行**而不是 `reload()`——整页重拉会把已翻到的后几页一起丢掉。
+  翻过页后「一键清除」改称「一键清除全部」并说明包含未加载的更早记录
+- **批量只重跑失败的那几条**：`POST /batch/{job_id}/retry`，失败的条目就地复位成 `pending` 走同一条
+  `_run_job` 路径（所以进度统计、落库、历史、闸门行为与首次执行完全一致），成功条目原样保留——
+  一批 50 条挂 3 条时不必重建整批、不必为 47 条重付模型费用。原文按隐私约定不落库，重试所需的
+  `req` 留在进程内存（`_REQS[job_id]`）并与 `_RESULTS` **同生共死**（`_remember()` 裁剪时一起 `pop`，
+  否则被裁掉的原文会永远留在内存里）。三种前置条件不满足都走 409：`batch_busy` / `batch_not_retryable`
+  / `nothing_to_retry`；并发检查放在同步函数 `start_retry()` 里（检查与 `_RUNNING.add()` 之间不能有
+  `await`，否则同一瞬间的两个重试请求可能都通过检查）
+- **e2e 从 32 例扩到 41 例**（10 个 spec）：新增 `workspace-tools.spec.ts`（4，复制真的进剪贴板 /
+  重新评分 / 草稿刷新恢复与丢弃）、`history-paging.spec.ts`（3，首屏 50 行、翻页去重、删一行不丢后几页）、
+  `batch-retry.spec.ts`（2，`[[FAIL]]` 造失败后只重跑失败段、任务详情不会「失败 N 条 + 100%」）
 
 - **界面整体重做：「红笔 · 纸稿」**（`apps/web/app/globals.css` + 全部 12 个组件）。原来的界面是
   一套通用 SaaS 灰白圆角（`zinc-*` + `rounded-full` + 卡片阴影），而产品做的事恰恰是「去掉 AI 味」——
@@ -70,6 +101,12 @@
 
 ### 修复
 
+- **词库列表一次瞬断就永久消失**：工作台的词库组是 `useEffect([])` 里一次 `fetchLexicons()` 拉回来的，
+  `catch` 里只有一行注释。这条请求与改写流共用同一条 Next→FastAPI 代理，代理重启 / 限流 429 /
+  SSE 长时间占住连接，任何一次瞬断都会让**整个词库组从顶栏消失**（`lexicons.length > 0` 才渲染），
+  用户看到的是"我刚建的词库没了"。改为失败后隔 1.2s 补发一次，两次都失败才按"没有词库"处理
+  （仍不弹错——词库是增强项，不该挡住评分与改写）；清理函数同时 `clearTimeout`，避免组件卸载后
+  补发的那一次把结果 `setState` 到已卸掉的树上
 - **顶栏主按钮被挤出屏幕 400px**：`globals.css` 里的组件类（`.field` / `.btn` / `.chip` …）裸写在
   顶层，而 Tailwind v4 的工具类在 `@layer utilities` 里——**无层规则永远压过带层规则**，于是
   `<select className="field w-[150px]">` 的宽度被 `.field { width: 100% }` 吃掉，select 撑到 585px，
@@ -125,8 +162,10 @@
 - 重做中英文 README：卖点、真实截图、架构图、测试数据、设计取舍与已知限制
 - 新增改写 Diff 截图、静态架构图与社交预览图（`docs/assets/`）
 - 批量页全链路 e2e（`apps/web/e2e/batch.spec.ts`，4 例）：提交 → 轮询跑完 → 逐条分数与正文 → 导出 `.txt` → 刷新带 `?job=` 的 URL 进度还在 → 单条复制走轻提示 → 单条超字数上限时列表标红并拦住提交。此前 `/batch` 在 e2e 里只有「页面可达」一条，用户真正走的那段路从没被点过
-- 测试计数校准（以实测为准）：后端 197 passed / 1 skipped，前端 77 个 Vitest，e2e 32 例
+- 测试计数校准（以实测为准）：后端 206 passed / 1 skipped，前端 91 个 Vitest（11 files），e2e 41 例
   （`npx playwright test --list` 为准；`smoke.spec.ts` 里 5 个页面可达用例由 `for` 循环生成）
+- 交接文档补 §2.19（词库列表瞬断）、§4.4（e2e 三个坑：`window.confirm` 默认 dismiss、别拿可见文本
+  当去重指纹、Δ 徽标晚于「采纳」出现）
 
 ## [0.2.0] - 2026-11-23
 
