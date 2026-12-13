@@ -1,8 +1,18 @@
 # de-ai-ify 开发文档
 
-> **文档版本** v0.15 · **最后更新** 2026-12-13（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
+> **文档版本** v0.16 · **最后更新** 2026-12-14（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
 > **一句话**：一个可完全自托管的开源工具，用于检测并去除 AI 生成文本的"AI 味"，让 AI 辅助写作更自然、更具体、更像人写的。
 > **修订**
+> - **v0.16（2026-12-14）**：双 agent 只读审计（web 8 条 / api 12 条差异）逐条落地。其中 **8 条是代码真缺口**，其余校准文档。
+>   ① **词条权重真的参与评分**（`engine/detectors/cliche.py`、`template.py`）：此前 `weight` 列存在、API 校到 `(0,10]`、DB 有列，两个检测器却只数条数——「自定义词库与内置词库合并计权」是空话。现按 `Σweight × 每百字` 计分；正则层为此把 `str` 升级成 `PatternTerm(text, pattern, weight)`（`engine/lexicon.py`），`find_patterns` 一并返回权重。
+>   ② **`expires_at` 只在 optin 写**（`services/history.py`）：`store=never` 下不再写 TTL——那不是隐私内容，没有过期删除的理由。
+>   ③ **分句认引号与括号**（`engine/segment.py`）：成对 `“”‘’「」『』（）()【】《》` 未闭合前不切句，`[…` 深度同理；ASCII `"` 因无法判定开合不收。
+>   ④ **名词化检测补中文后缀白名单**（`detectors/nominalization.py`）：`数字化/智能化/…化`、`重要性/可行性/…性`、`满意度/精准度`、`转化率/留存率`、`竞争力/影响力` 等固定词，且不与「进行+名词」骨架重复计数。
+>   ⑤ **内置词库可只读浏览**（`engine/lexicon.py` 的 `built_in_groups()` → `GET /lexicons/builtin` 的 `groups` → `/lexicon` 页的「浏览词条清单」面板）：961 条内置词条此前连看都看不到，想停用某条只能凭记忆默写原词。
+>   ⑥ **`/history` 的隐私判定改问 `/health`**：原来用「有没有 stored_text」反推 `store===never`，optin 下没勾保存的正常情况会被误报成隐私模式。
+>   ⑦ **草稿删键分支复活**（`components/workspace.tsx`）：effect 里的 `if (!text.trim()) return` 早退让「删空正文 → 删草稿」成死代码，手动清空后刷新又弹「已恢复上次未完成的草稿」。
+>   ⑧ **供应商可停用**（`services/providers.py` + `/settings` + 工作台下拉）：停用项从模型下拉消失、`set_default` 自动重新启用、默认项被停用后详情区如实说明。
+>   另修 Playwright 在 Next 16 下的整片假失败：`_next/hmr` 被 `allowedDevOrigins` 拦，表现为「React 不 hydrate」。测试基线：后端 **216 passed / 1 skipped**、前端 **91（11 files）**、e2e **45（11 spec）**。
 > - **v0.15（2026-12-13）**：补齐五处「README / 文档承诺了、界面却没做」的缺口，一次收口。
 >   ① **复制改写结果**：新增 `apps/web/lib/clipboard.ts`（`copyText` / `downloadText`，`navigator.clipboard` 在非安全上下文是 undefined，必须回退 `execCommand("copy")`；下载要延后一拍 revoke 否则部分浏览器取消），工作台补「复制全文」与「复制这一版」，批量页改为复用同一份实现，轻提示走独立 `copyNotice`（不占错误位、不冒充「已采纳」）。
 >   ② **重新评分**：版本 Tabs 补「重新评分」——对已完成正文重跑一次 `POST /analyze`，刷新 `scoreAfter` / `delta`，正文、gate 结论、attempts 一概不动（那三样是改写当时的事实）。纯本地、不花模型 token；用**当前**词库组合，所以改了词库分数会真的变。同刻只允许一个（`rescoringRef` 重入闸，state 更新异步、连点会进两次）。
@@ -336,12 +346,15 @@ graph TB
 
 ```
 默认（store=never，隐私模式）
-  用户文本 ──内存──> 评分引擎（无 I/O）
+  用户文本 ──内存──> 评分引擎（无 I/O，评分结果**从不落库**）
                 └──> 模型适配层（发送给所选模型商；本地 Ollama 则完全不出机）
-  请求结束 → 文本对象销毁，DB 仅可能写入：文本哈希、长度、各维分数、时间戳（不含原文）
+  请求结束 → 文本对象销毁，DB 只可能写入：文本哈希、长度、改写前后总分、时间戳（不含原文）
+             评分不出现在任何表里：rewrite_history 只有 score_before / score_after 两列，
+             八维分数与 findings 都是响应时现算的（db/models.py 无对应列）
 
 opt-in（部署侧设 `DEAIIFY_STORE=optin`，用户再在工作台勾选「保存这次原文」）
   额外写入 rewrite_history.stored_text，带 expires_at，支持"一键清除全部"与单条删除
+  （never 模式下不写 expires_at——元数据本身不含隐私内容，没有过期删除的理由）
 ```
 
 ---
@@ -379,7 +392,9 @@ class AnalysisResult(BaseModel):
 
 ### 5.2 分句与分词
 
-- **分句**（中英统一规则）：按 `。！？；…\n` 与 `.!?;\n` 切分，保留起止 offset；引号/省略号内不切；
+- **分句**（中英统一规则）：按 `。！？；…\n` 与 `.!?;\n` 切分，保留起止 offset；成对的引号/括号内不切
+  （`“”`、`‘’`、`「」`、`『』`、`（）`、`()`、`[]`、`【】`、`《》`，ASCII `"` 因无法判定开合故不收）；
+  `…` 自身是终止符——正文里连续的 `……` 与省略号句式照常断句，只有「引号还没闭合」时才不切；
 - **词数统计**：近似算法——英文按正则词元、中文按 1.6 字/词折算（**不走分词**，为的是守住 100ms 性能预算）。`jieba` 于 2026-12-06 从 `pyproject.toml` / `uv.lock` 移除：它声明了很久却**全项目零 import**，是一份 19 MB 的 sdist、装完占 9 MB，纯属把 `uv sync` 变慢（`@node-rs/jieba` 也从未引入，见 §3.1 实现注记）；
 - 语言判定：CJK 字符占比 ≥ 15% → `zh`，否则 `en`（可由调用方显式覆盖）。
 
@@ -390,10 +405,10 @@ class AnalysisResult(BaseModel):
 | 1 | `cliche` | 套话密度 | 内置+自定义词典命中数 / 百字 × 系数，饱和截断 | 综上所述、值得注意的是、众所周知…… |
 | 2 | `uniformity` | 句长均匀度 | `CV = std/mean`；`score = clamp((0.55 − CV)/0.35 × 100)` | CV < 0.40 → 高分（句长像机器排版） |
 | 3 | `connectives` | 连接词密度 | 连接词（然而/因此/此外/同时/首先/其次…；however/furthermore/moreover…）次数 / 句数 | 每句 0.10 次以下不计，0.50 次/句判高 |
-| 4 | `nominalization` | 名词化倾向 | 模式命中：`进行/开展/实现/作出/给予/予以 + 名词`、后缀 `化/性/度/率/力`、英文 `-tion/-ment/-ness/-ity`；统计占比 | "进行了深入的分析" → "分析了" |
+| 4 | `nominalization` | 名词化倾向 | 模式命中：`进行/开展/实施/实现/作出/给予/予以/加以 + 名词`、中文后缀白名单（`数字化/智能化/自动化/信息化/标准化…`、`重要性/必要…/竞争力/满意度/转化率` 等固定词）、英文 `-tion/-ments/-ment/-ness/-ity/-ence/-ance`；统计占比（`_BASELINE=0.03`、`_SATURATION=0.25`） | "进行了深入的分析" → "分析了" |
 | 5 | `repetition` | 结构重复 | ① 段落首句模板重合度（前 4 字归一化计数）② 排比检测：连续 ≥3 句同构——枚举族（首先/其次/最后、First/Second…、一是/二是…）**不限句长**，其余要求句长 ±15% 且开头相同 | 每段都"首先"开头；三连排比 |
 | 6 | `template` | 模板句式 | 固定骨架正则：`不仅…而且…`、`一方面…另一方面…`、`从某种程度上说`、`It's important to note that…`、`在…的背景下` | 机械的总分总骨架 |
-| 7 | `vagueness` | 空泛度（反向） | 具体信号 = 实体数（连续中文中的大写/专名启发）+ 数字数 + 量化词；`score = 100 − clamp(具体信号密度 × 系数)` | 通篇无一个数字、人名、地名、产品名 |
+| 7 | `vagueness` | 空泛度（反向） | 具体信号 = 数字数 + 拉丁专名数（首字母大写、非停用词）+ 引文数 ×2；`score = clamp(100 − 信号密度 × 30 + 空泛词密度 × 6)`（`_DENSITY_GAIN=30.0`、`_VAGUE_HIT_GAIN=6.0`） | 通篇无一个数字、人名、地名、产品名 |
 | 8 | `personal` | 个性化信号（反向） | 正向信号：第一人称、口语词（其实/话说回来/你猜怎么着/干脆）、反问句、短句（≤8 字）占比、语气词 | AI 文本这些信号接近 0 |
 
 > 维度 7、8 是**反向计分**（信号越少分越高），在 `dimensions[]` 中以 `inverted: true` 标记，UI 需显示"信息密度不足"而非"信息密度高"。
@@ -409,7 +424,10 @@ score = round( Σ wᵢ × dimensionᵢ )     # 0–100，AI 味浓度
 - 权重集中在**套话/均匀度/模板/重复**（合计 0.60），与用户主观"AI 味"体感对齐；
 - **各维度灵敏度系数（×62 套话、×100 模板、CV 0.55/0.35 等）均由 `corpus/` 回归校准确定**——改动任何系数必须跑 `pnpm test`（见 §13.1 与 corpus/README.md）；
 - 权重存放在 `engine/weights.json`，可被高级用户覆盖，**调权重必须跑 corpus 回归**（§13）；
-- 短文本保护：字数 < 120 时各维按字数比例衰减置信度，`stats.confidence` 标 `low`，UI 提示"样本过短，评分仅供参考"。
+- 短文本保护：字数 < 120 标 `stats.confidence = low`、< 300 标 `medium`，UI 提示"样本过短"徽章；
+  **不按字数衰减各维分数**——中文语料普遍短（`corpus/ai-zh` 40 篇里 30 篇 <120 字，
+  `human-zh` 40 篇全部 <120 字），真按比例衰减会把 AI 侧均值压到 corpus 门槛 65 以下，
+  而人写侧本就低。分数保持"同一把尺"，短文本的可信度靠标签与 UI 提示表达。
 
 > **实现注记（2026-12-06）**：「可被高级用户覆盖」此前只是这句话——`analyze.py` 把
 > `Path(__file__).parent / "weights.json"` 写死了，装好之后想改只能去动 site-packages，
@@ -520,11 +538,17 @@ class Finding(BaseModel):
 - 字面层一行可写多个词条，用 `,`、`，`、`、` 分隔；`#` 开头为注释（`engine/lexicon.py` 的 `_SPLIT`）；
 - 当前内置词条实测 **961 条**（`built_in_count()`）：cliches 248+122 / connectives 71+71 /
   templates 37+19 / vague 158+70 / personal 103+62（中+英）；
-- 自定义词库与内置词库**合并计权**，用户可禁用内置词库中的条目（DB 记 `disabled_terms`）；
+- 自定义词库与内置词库**合并计权**（字面层走 `Term.weight`、正则层走 `PatternTerm.weight`，
+  套话/模板两个检测器都按 `Σweight × 每百字` 计分），用户可禁用内置词库中的条目（DB 记 `disabled_terms`）；
+- 内置词条**可只读浏览**：`GET /lexicons/builtin` 除 `total` / `disabled` 外还返回 `groups`
+  （按 `layer × lang` 分组，每组带 `count` 与 `terms` 正文），`/lexicon` 页据此提供
+  「浏览词条清单」面板——没有它，用户想停用某条只能凭记忆默写原词；
 - 自定义词条的三种 `match_mode`：`contains`（子串）、`exact`（子串且两端不得紧邻 ASCII 单词字符，
   故英文 `AI` 不命中 `SAID`，中文无词边界）、`regex`（编译一次挂在 `Term.compiled` 上，热路径不现场编译）；
-- **导出只有 JSON**（`deaiify lex export --out lex.json [--layer L] [--lang zh|en]`）；
-  CSV 只用于**导入**（`deaiify lex import ./terms.csv` / `.json`，走 `POST /lexicons/{id}/import`）。
+- **导出**：CLI `deaiify lex export --out lex.json [--layer L] [--lang zh|en]` **只出 JSON**
+  （导出的是内置词库清单）；自定义词库走 HTTP `GET /lexicons/{id}/export?format=csv|json`，
+  两种格式都支持（CSV 带 `Content-Disposition: attachment`）。导入两处都收
+  `POST /lexicons/{id}/import`（`format` 默认 `csv`）与 `deaiify lex import ./terms.csv|.json`。
 
 > **实现注记（2026-12-06）**：本节早期版本写「分四层」（漏了 `personal`）、
 > 写「按 `lexicon_version` 重建匹配机」（代码里没有 `lexicon_version` 这个概念）、
@@ -539,7 +563,7 @@ class Finding(BaseModel):
 |---|---|
 | 1 万字中文 `analyze` | < **100 ms**；`pnpm bench:api`（`scripts/bench-analyze.mjs`，7 次取中位数）本机实测 **14.7 ms**（2026-12-06，去 jieba 热路径后） |
 | 内存 | 单次分析 < 50 MB 增量 |
-| 长度上限 | 默认 `MAX_TEXT_CHARS = 20000`，超出截断并提示（可配置） |
+| 长度上限 | 默认 `MAX_TEXT_CHARS = 20000`，超限直接 400 `invalid_text`（`api/routers/analyze.py`、`rewrite.py` 都是判长度即抛，**没有截断分支**）；批量里按条校验，超限同样 400 `invalid_text` |
 | 正确性 | corpus 回归：AI 草稿均分 ≥ 65、人写文本均分 ≤ 35（见 §13） |
 
 ---
@@ -561,7 +585,8 @@ class Finding(BaseModel):
 > 可直接用于多风格并行改写与批量任务。内置 5 种仍是代码内定义、只读；DB 故障时
 > `/styles` 自动降级为只返回内置风格（§7.1 实现注记）。
 
-多版本输出 = 对同一文本并行发起 N 个风格请求（默认 N=3，UI 可勾选），每个版本都走 §6.3 质量闸门。
+多版本输出 = 对同一文本并行发起 N 个风格请求（API 的 `styles` 默认 `["natural"]` 即 1 个、上限 6；
+Web 工作台默认勾 3 个；CLI `rewrite --versions/-n` 默认 1），每个版本都走 §6.3 质量闸门。
 
 ### 6.2 Prompt 模板结构（`prompts/rewrite/system.txt` + `user.txt`）
 
@@ -715,14 +740,14 @@ class ModelProvider(Protocol):
 | POST/DELETE | `/lexicons/{id}/terms[/{tid}]` | 追加词条 / 删单条 | — |
 | POST | `/lexicons/{id}/import` | CSV/JSON 导入 | — |
 | GET | `/lexicons/{id}/export` | 导出（`?format=csv\|json`，attachment 下载） | — |
-| GET | `/lexicons/builtin` | 内置词库统计 + 停用清单 | — |
+| GET | `/lexicons/builtin` | 内置词库统计 + 停用清单 + `groups`（按 `layer × lang` 分组的词条正文，供只读浏览） | — |
 | PUT | `/lexicons/builtin/disabled` | 批量停用/恢复内置词条（幂等） | — |
 | GET | `/history` | 改写历史（never 模式 stored_text 恒 null）；`?limit=<1..200>&offset=<n>` 倒序分页，默认 `limit=50&offset=0` | — |
 | DELETE | `/history` | 一键清除历史（docs §8.2） | — |
 | DELETE | `/history/{id}` | 删除单条历史（§4.3 承诺的「单条删除」；不存在返回 404 `not_found`） | — |
 | GET | `/providers/presets` | 供应商预设（10 个：OpenAI/Anthropic/DeepSeek/智谱/Kimi/MiniMax/百炼/商汤日日新 Token Plan/Ollama/自定义） | — |
 | GET/POST | `/providers` | 已配置供应商 / 添加（key 加密存储，响应只给掩码） | — |
-| GET/PATCH/DELETE | `/providers/{id}` | 单个读写（PATCH 传空 key = 清除） | — |
+| GET/PATCH/DELETE | `/providers/{id}` | 单个读写；PATCH 传空 key = 清除，传 `enabled: false` = 停用（停用后工作台/批量下拉不再列出，`resolve_for_engine` 按 404 `not_found` 拒绝） | — |
 | POST | `/providers/{id}/default` | 设为默认（全局唯一） | — |
 | POST | `/providers/{id}/test` | 实测连通性（列模型，不消耗 token） | — |
 | POST | `/providers/test` | 保存前预检（body 带 kind/base_url/api_key） | — |
@@ -826,7 +851,7 @@ event: done     data: {"versions":2,"elapsed_ms":8421}
 | 400 | `terms_limit` | 单个词库超过 500 条（`services/lexicons.py` 的 `_MAX_TERMS_PER_LEXICON`） |
 | 400 | `invalid_provider` / `provider_limit` | 供应商 `kind` 未知；已配置数达上限（20） |
 | 400 | `invalid_request` | `PATCH` 请求体没有可更新字段 |
-| 400 | `invalid_batch` | 批量超 50 条 / 单条超字数上限 |
+| 400 | `invalid_batch` | 批量条数超 50（`1 ≤ len(items) ≤ 50`）；单条超字数上限**不**走它，走 `invalid_text`（`api/routers/batch.py` 抛的是 `ApiError("invalid_text", f"第 {idx+1} 条超过 … 字上限…")`） |
 | 401 | `unauthorized` | 配置了 API key 但缺失/错误 |
 | 404 | `not_found` | 词库/词条/风格/供应商/批量任务/历史记录不存在 |
 | 409 | `batch_busy` | 重试时该批量任务仍在运行（等它结束） |
@@ -961,7 +986,7 @@ de-ai-ify/
 │  │  │                        # batch-export.ts model-hint.ts selection.ts draft-limits.ts
 │  │  │                        # clipboard.ts draft-store.ts（手写契约，未做 codegen）
 │  │  │                        # 每个纯逻辑模块旁边一个 *.test.ts（Vitest 91 例）
-│  │  ├─ e2e/                  # Playwright 十个 spec（41 例，含 helpers.ts 的假上游夹具）
+│  │  ├─ e2e/                  # Playwright 十一个 spec（45 例，含 helpers.ts 的假上游夹具）
 │  │  ├─ proxy.ts              # 服务端给 /api/* 补 Authorization（§7.5），浏览器零凭证
 │  │  └─ package.json
 │  └─ api/                     # Python 包 deaiify（uv 管理）
@@ -1022,11 +1047,11 @@ de-ai-ify/
 
 | 路由 | 内容 | 要点 |
 |---|---|---|
-| `/` | 主编辑器 | 左：编辑区；右：评分面板（总分环 + 八维条 + findings 列表）；顶：模型/风格/词库/隐私徽标（`store_mode=optin` 时该徽标变为「保存这次原文」勾选）；底：版本 Tabs（含「重新评分 / 采纳」）+ Diff 切换。编辑区下方「复制全文 / 清空」；有改写稿时「复制这一版」。正文自动存本地草稿（`localStorage`，节流 800ms），恢复时顶部给一条可「知道了 / 丢掉草稿」的提示 |
+| `/` | 主编辑器 | 左：编辑区；右：评分面板（56px 总分数字 + 20 段横向刻度 `Gauge` + 八维条 + findings 列表）；顶：模型/风格/词库/隐私徽标（`store_mode=optin` 时该徽标变为「保存这次原文」勾选）；底：版本 Tabs（含「重新评分 / 采纳」）+ Diff 切换。编辑区下方「复制全文 / 清空」；有改写稿时「复制这一版」。正文自动存本地草稿（`localStorage`，节流 800ms），恢复时顶部给一条可「知道了 / 丢掉草稿」的提示；手动把正文删空也会删掉草稿 |
 | `/lexicon` | 词库管理 | 内置词库只读浏览/停用；自定义词库 CRUD（含改名/描述/语言）、CSV 导入导出 |
 | `/styles` | 风格管理 | 内置 5 种只读展示；自定义风格 CRUD（名称/描述/prompt），保存即出现在工作台 |
-| `/settings` | 设置 | 供应商列表 + 添加向导：左侧列已配置项（默认标记 / 密钥状态点 / 启用状态），右侧详情与编辑；「+ 添加供应商」进预设网格（DeepSeek / 智谱 / Kimi / MiniMax / 百炼 / Ollama / 任意 OpenAI 兼容）再填 key；保存前可「测试连通性」列出可用模型（不消耗 token）。key 存后端 `provider_configs`（Fernet 加密）或 env，UI 只回显掩码。**隐私开关不在 UI**：`DEAIIFY_STORE` 是部署级环境变量（改了要重启），UI 只能读 `/health` 的 `store_mode` 并在工作台给出「保存这次原文」的单次勾选 |
-| `/history` | 历史 | `store=never` 时显示空态说明，而非报错；optin 下每行可单独删除（`DELETE /history/{id}`）；按 50 条一页倒序向后翻（「加载更多」，`?limit&offset`），底部说明当前是「已加载 N 条」还是「共 N 条」 |
+| `/settings` | 设置 | 供应商列表 + 添加向导：左侧列已配置项（默认标记 / 密钥状态点 / 启用/停用状态），右侧详情与编辑；「+ 添加供应商」进预设网格（10 个预设：DeepSeek / 智谱 / Kimi / MiniMax / 百炼 / OpenAI 官方 / Anthropic / 商汤日日新 / Ollama / 任意 OpenAI 兼容）再填 key；保存前可「测试连通性」列出可用模型（不消耗 token）。key 存后端 `provider_configs`（Fernet 加密）或 env，UI 只回显掩码。**可停用**：停用后该供应商从工作台/批量的模型下拉里消失，`set_default` 会自动重新启用它（否则「设为默认」会指向一个不可用项），停用一个都不剩时改写按钮自动禁用并提示回 `/settings`。**隐私开关不在 UI**：`DEAIIFY_STORE` 是部署级环境变量（改了要重启），UI 只能读 `/health` 的 `store_mode` 并在工作台给出「保存这次原文」的单次勾选 |
+| `/history` | 历史 | `store=never` 时显示空态说明，而非报错（原文是否保存由 `/health` 的 `store_mode` 判定，**不从记录里猜**——optin 下"没勾保存"是正常选项，不该被说成隐私模式）；optin 下每行可单独删除（`DELETE /history/{id}`）；按 50 条一页倒序向后翻（「加载更多」，`?limit&offset`），底部说明当前是「已加载 N 条」还是「共 N 条」 |
 | `/batch` | 批量改写 | 粘贴多段（`---` 分隔行或空行分段）或多选 `.txt/.md`（≤50）；`?job=<id>` 续看进度；逐条展示状态与分数变化；**跑完可「复制全部 / 导出 .txt」，每行也可单独复制 / 下载**（有正文的条目才算数）；单条超过 `limits.max_text_chars` 时清单标红、提交按钮置灰（后端按条校验，一条超就整批 400）；有失败条目时进度面板出现「重试失败的 N 段」，只重跑那几条 |
 
 工作台与 `/batch` 顶部的「词库」chip 就是 `lexicon_ids` 的入口：不选就只用内置词库；
@@ -1082,14 +1107,15 @@ de-ai-ify/
 - 状态：**没有引入 react-query**（见 §3.1 实现注记）——各页用 `useState` + `lib/api.ts`
   的 `fetch` 包装，编辑器侧靠 `AbortController` 丢弃过期响应；文本用 `useState` + 600ms 防抖；
 - 未配置模型时：改写按钮禁用并引导至 `/settings`（评分**照常可用**——评分离线，这是首屏体验的关键）；
-- 大文本：> 20k 字由 `char-limit.tsx` 提示截断；高亮**不做虚拟化**——命中数由后端
+- 大文本：> 20k 字由 `char-limit.tsx` 显示「已用 / 上限」刻度并标红，评分/改写请求**不截断**
+  （后端判长度直接 400 `invalid_text`）；高亮**不做虚拟化**——命中数由后端
   `_MAX_FINDINGS = 200` 封顶（`engine/analyze.py`），200 个 `<mark>` 的 DOM 开销可忽略，
   引入虚拟列表反而要处理与 textarea 滚动同步的第二套坐标（见本条下方实现注记）；
 - 单条字数上限（`/batch`）：上限取 `/health` 的 `limits.max_text_chars`，超限条目在待处理清单里
   标红并写明超了多少，提交按钮置灰、提示指明「第 N 条」——后端按条校验，一条超就整批 400；
-- 多选上限：风格最多 6 个、词库最多 20 个（`lib/selection.ts` 的 `MAX_STYLES` /
-  `MAX_LEXICONS`，对齐 `RewriteRequest.styles` 与三个请求体的 `lexicon_ids`
-  `max_length`）。到顶后未选中的 chip 置灰并 `aria-disabled`，title 说明原因——
+- 多选上限：风格最多 6 个（仅工作台；`/batch` 是单选、请求体 `max_length=1`）、词库最多 20 个
+  （`lib/selection.ts` 的 `MAX_STYLES` / `MAX_LEXICONS`，对齐 `RewriteRequest.styles` 与三个请求体的
+  `lexicon_ids` `max_length`）。到顶后未选中的 chip 置灰并 `aria-disabled`，title 说明原因——
   已选中的仍可取消。
 - **重新评分**（版本 Tabs 每张卡右侧）：对已完成正文再跑一次 `POST /analyze`
   （纯本地，不花模型 token），只刷新 `scoreAfter` / `delta`。`before` 用**本次改写当时的
@@ -1180,7 +1206,8 @@ deaiify doctor                                 # 环境自检（与 scripts/chec
 ```
 
 - 输出：默认人类可读表格（`rich` 风格对齐，但为控依赖可手写等宽对齐），`--json` 输出结构化；
-- 退出码：`0` 成功 / `1` 有 findings 未处理（analyze --strict 时）/ `2` 配置错误；
+- 退出码：`0` 成功 / `1` 有 **high severity** 命中未处理（`analyze --strict` 与 `rewrite --strict` 都只在
+  `severity == "high"` 时退 1，mid/low 不算）/ `2` 配置错误；
 - 配置优先级：CLI 参数 > 环境变量 > `.env` > `./deaiify.toml` > 默认值；
 - 敏感项（API key、database_url、redis_url）只走环境变量，**不读配置文件**——
   `deaiify.toml` 里即使写了也会被丢弃。
@@ -1354,10 +1381,12 @@ DEAIIFY_WEIGHTS_FILE=              # 空 = 用包内置 weights.json（见 §5.4
 - **全部为本仓库原创撰写**（AI 样本是对典型 LLM 文风的人工改写，不含任何真实服务的可识别输出），
   随仓库以 MIT 发布——这一点写在 `corpus/README.md`，与「AI 刷分」划清界限；
 - 当前规模（`pytest` 载入实测）：AI 40 中 + 24 英 = **64 篇**，人写 40 中 + 39 英 = **79 篇**；
-  实测 AI 均分 67.9（min 51）、人写均分 19.0（max 41），离验收线各有 2.9 / 16 分余量；
+  实测 AI 均分 **69.3**（中 70.7 / 英 66.9，min 51）、人写均分 **19.0**（中 19.2 / 英 18.7，max 41），
+  离验收线各有 4.3 / 16 分余量（2026-12-14 加权改造后重测，改造前 AI 均分 67.9——词条权重生效后
+  自定义/内置词条的差异化计权让 AI 侧更集中）；
 - **分语言门槛**（`test_per_language_mean`）：每个语言单独也要 AI ≥ 60、人写 ≤ 40，
   另加 `test_per_file_size` 要求四个文件各 ≥ 20 篇。理由见下一行——合计线曾经把这个洞掩盖了；
-- 实测分语言（2026-12-06）：`ai-zh` 68.6（min 51）/ `ai-en` 66.9（min 52）/
+- 实测分语言（2026-12-14 重测）：`ai-zh` 70.7（min 51）/ `ai-en` 66.9（min 52）/
   `human-zh` 19.2（max 41）/ `human-en` 18.7（max 37）；
 - 英文侧仍是最薄的一环：`ai-en` 短篇几乎不触发 `repetition`（12 篇旧样本里 11 篇得 0），
   `nominalization` 又长期顶到 100，能拉开差距的主要是套话与连接词密度；
@@ -1566,9 +1595,9 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 - [x] 未配置模型时评分可用、改写有引导；
 - [x] 中文 IME 输入、粘贴万字不卡顿（输入延迟 < 50ms）。
 
-> **实现注记（2026-12-13 校准）**：`apps/web/e2e/` 十个 spec 共 **41 例**
-> （`npx playwright test --list` 实测：smoke 11 / editor 6 / batch 4 / rewrite 4 /
-> workspace-tools 4 / history-paging 3 / privacy 3 / batch-retry 2 / lexicon 2 / styles 2），
+> **实现注记（2026-12-14 校准）**：`apps/web/e2e/` 十一个 spec 共 **45 例**
+> （`npx playwright test --list` 实测：smoke 11 / editor 6 / workspace-tools 5 / batch 4 /
+> rewrite 4 / history-paging 3 / lexicon 3 / privacy 3 / batch-retry 2 / settings 2 / styles 2），
 > 接进 CI 的 `web` job。
 >
 > - `smoke.spec.ts`（11 例）：**首屏与评分** 6 例——首屏元素齐全 / 粘贴后出总分与八维与
@@ -1586,10 +1615,12 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 >   但有 64 位 SHA256 与长度（可去重、不可还原）。第 2 例验历史页的说明文案；
 >   第 3 例验「never 模式下不显示『保存这次原文』勾选」——一个点了没用的隐私开关
 >   比没有开关更糟，所以只有 `/health` 报 `store_mode=optin` 时才允许渲染。
-> - `lexicon.spec.ts`（2 例）：词库链路端到端。建一个只含「复购率」的词库 → 首屏输入干净文本
+> - `lexicon.spec.ts`（3 例）：词库链路端到端。建一个只含「复购率」的词库 → 首屏输入干净文本
 >   记下基线分 → 点词库 chip → `/analyze` 带上 `lexicon_ids` → 分数必须变高；
->   第 2 例验 chip 的选中态在视觉上可区分（实心 vs 虚线边框）。
->   这条链路此前整段缺失：`/lexicon` 页写进库的词条对编辑器毫无影响。
+>   第 2 例验 chip 的选中态在视觉上可区分（实心 vs 虚线边框）；
+>   第 3 例验「内置词库只读浏览」（2026-12-14 补）：展开清单→按层分组→筛选→手输停用后
+>   chip 变删除线→点掉恢复。这条链路此前整段缺失：`/lexicon` 页写进库的词条对编辑器毫无影响，
+>   而内置 961 条连看都看不到，想停用某条只能凭记忆默写原词。
 > - `batch.spec.ts`（4 例）：批量页全链路（2026-12-06 补）。提交两段 → 轮询到跑完 →
 >   逐条出分数与正文 → 导出 `.txt`（断言文件名形如 `批量改写-xxxxxxxx-YYYY-MM-DD.txt`
 >   且内容是拼装好的纯文本）；刷新带 `?job=` 的 URL 进度还在；
@@ -1607,10 +1638,18 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 >   新建态下也没有删除按钮。
 >   第 1 例顺带钉住 §15 M5 记的那个静默 bug：`PATCH /styles` 曾按 `if v is not None` 过滤，
 >   显式传 `null` 想清空描述会被当成「没传」，前端把描述删空后保存成功却什么都没变。
-> - `workspace-tools.spec.ts`（4 例，2026-12-13 补）：工作台三件日常事——「复制全文」后用
+> - `workspace-tools.spec.ts`（5 例，2026-12-13 补，2026-12-14 加 1 例）：工作台日常事——「复制全文」后用
 >   `navigator.clipboard.readText()` 核对剪贴板里真的是那段文本（不是"按钮变了个色"）、
 >   「清空」把正文与评分一起清掉且 `localStorage` 里的草稿键也消失、草稿刷新后正文回来并给出
->   一条可丢弃的提示、单版本「重新评分」只刷新 Δ 而正文与 gate 结论不动。
+>   一条可丢弃的提示、单版本「重新评分」只刷新 Δ 而正文与 gate 结论不动、
+>   **手动把正文删空后刷新不该再弹回旧草稿**（钉住草稿 effect 里 `if (!text.trim()) return`
+>   导致删键分支成死代码的 bug）。
+> - `settings.spec.ts`（2 例，2026-12-14 补）：供应商启停链路——停用后该供应商从工作台的模型下拉
+>   里消失（后端 `resolve_for_engine` 对它一律 404「不存在或已停用」）、行上出现「已停用」与
+>   「启用」按钮、`GET /providers` 里 `enabled` 真的变成 `false`（不是只改本地 state），
+>   再启用后下拉里又回来；第 2 例把「默认项」停用后详情区必须如实说明「已停用 —— 改写时不会使用」
+>   ——`set_default` 会顺手把该供应商重新启用（否则「默认」指向一个不可用项），但用户随后
+>   仍可把它停掉，这时不能默默继续用它。
 > - `history-paging.spec.ts`（3 例，2026-12-13 补）：先灌 60 条再翻页——首屏恰好 50 行且底部写
 >   「已加载最近 50 条记录，还有更早的记录未显示」→「加载更多」后行数增加、第一行没被换掉、
 >   全部 `data-id` 互不重复；删一行是**就地摘掉**（条数 −1、第二行升到第一且 id 不变），
@@ -1638,7 +1677,7 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 > - **零浏览器下载**：用 `channel: "chrome"` 复用系统/runner 预装的 Chrome，
 >   `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`，额外依赖只有 18MB JS 包。
 > - CI 里 e2e 单独起 API（`lite` 模式：SQLite + 进程内队列，无需 PG/Redis），
->   `DEAIIFY_RATE_LIMIT_PER_MIN=600`——默认 60 次/分钟会被 41 个用例打爆成 429，
+>   `DEAIIFY_RATE_LIMIT_PER_MIN=600`——默认 60 次/分钟会被 45 个用例打爆成 429，
 >   表现为「评分面板不出现」的假失败（实测 200×51 / 429×24）。
 >
 > **本段修掉的两个真实缺陷**（写 e2e 才暴露）：
@@ -1709,8 +1748,9 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 > 缺文件·坏 JSON·未知维度·负数·非数字·Σw≤0·非对象七类拒绝 / `doctor` 两条），前端 77 → **91** 个 Vitest 单测（2026-12-13 补 `lib/draft-store.test.ts` 14 例：版本不符 / 坏 JSON / 配额抛错 / 过短删键 / 节流；新增
 > `lib/batch-export.test.ts` 17 例：导出条目过滤、包裹拼装、文件名净化；`lib/model-hint.test.ts` 7 例：
 > 本地模型判定与耗时提示文案；`lib/selection.test.ts` 6 例：风格/词库多选的上限与置灰判定；
-> `lib/draft-limits.test.ts` 9 例：单条超限下标与拦截文案），e2e **41 例**（2026-12-13 又补
-> `workspace-tools` 4 / `history-paging` 3 / `batch-retry` 2）。
+> `lib/draft-limits.test.ts` 9 例：单条超限下标与拦截文案），e2e **45 例**（2026-12-13 又补
+> `workspace-tools` 4 / `history-paging` 3 / `batch-retry` 2；2026-12-14 再补 `settings` 2 与
+> `workspace-tools` / `lexicon` 各 1）。
 >
 > 同轮修掉第二个静默 bug：`PATCH /styles/{id}` 与 `PATCH /lexicons/{id}` 都把请求体按
 > `if v is not None` 过滤，于是**显式传 `null` 想清空描述会被当成"没传"**——前端把描述删空后
@@ -1733,7 +1773,7 @@ finding 时无条件高亮并 `setSelectionRange(start, end)`，把选区强行�
 | R1 | 评分被"反向工程"绕过（用户改到不扣分但依然很 AI） | 中 | 中 | corpus 持续扩充 + 权重可配置；公开接受 PR 补规则 |
 | R2 | 误伤率：人写文本被判高分 | 中 | 高 | 八维中 7、8 为反向信号对冲；短文本降置信度；回归阈值双门（AI ≥65 **且** 人写 ≤35） |
 | R3 | OneDrive 导致构建慢/文件锁 | 高（本机） | 中 | §2.3 A 三件套（ignore + 长路径 + 迁盘建议） |
-| R4 | 开源用户用本地模型（CPU）改写慢（30–120s） | 中 | 中 | 默认推荐云端 OpenAI 兼容端点；**UI 已显示本地模型耗时提示**（`apps/web/lib/model-hint.ts`，工作台徽章 + 批量页说明，2026-12-06）；批量并发降到 1–2（**本项目开发环境不受影响**：开发默认走维护者提供的云端端点，不用本地 Ollama） |
+| R4 | 开源用户用本地模型（CPU）改写慢（30–120s） | 中 | 中 | 默认推荐云端 OpenAI 兼容端点；**UI 已显示本地模型耗时提示**（`apps/web/lib/model-hint.ts`，工作台徽章 + 批量页说明，2026-12-06）；批量并发默认 3（`config.py` 的 `batch_concurrency: int = 3`，可用 `DEAIIFY_BATCH_CONCURRENCY` 或 TOML 调到 1–2 给纯 CPU 环境；**本项目开发环境不受影响**：开发默认走维护者提供的云端端点，不用本地 Ollama） |
 | R5 | GitHub/Docker Hub 连通不稳 | 中 | 低 | 操作可重试；db/redis 镜像本机已备齐（compose pin 本地 tag），api/web 走本地构建，mirror/save-load 作兜底 |
 | R6 | 改写丢失事实/数字 | 中 | **高** | §6.3 数字与专名 100% 召回硬闸门，失败自动重试 |
 | R7 | lite 模式（SQLite）并发写限制 | 低 | 中 | lite 单 worker 明示；标准栈用 PG 可多 worker，但批量队列与限流仍在进程内，多副本需网关限流、任务按实例独立 |

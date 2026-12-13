@@ -163,8 +163,8 @@ deaiify serve --port 8000            # 起 API（加 --api-docs 才挂 /docs）
 | 项目 | 现状 |
 |---|---|
 | 评分引擎 | 8 维、961 条中英双语词库、7 类文体；1 万字分析目标 < 100ms（实测约 30ms） |
-| 后端测试 | `206 passed, 1 skipped`（pytest，含 API / 引擎 / corpus / 隐私 / 批量 / CLI / 配置 / 权重） |
-| 前端测试 | 91 个 Vitest 单测 + 41 例 Playwright e2e（评分、改写、Diff、隐私落库、批量导出与单条字数上限、批量失败重试、历史分页、草稿恢复与复制、本地模型提示、自定义风格与多选上限） |
+| 后端测试 | `216 passed, 1 skipped`（pytest，含 API / 引擎 / corpus / 隐私 / 批量 / CLI / 配置 / 权重） |
+| 前端测试 | 91 个 Vitest 单测 + 45 例 Playwright e2e（评分、改写、Diff、隐私落库、批量导出与单条字数上限、批量失败重试、历史分页、草稿恢复与复制、本地模型提示、自定义风格与多选上限、供应商启停、内置词库浏览） |
 | CI | 5 个 job：编码检查、ruff + pytest、PostgreSQL + Redis 集成、前端 lint/build/单测/e2e、uv 漂移探针 |
 | 回归门槛 | AI 样本均分 ≥ 65，人写样本均分 ≤ 35；不为凑分修改验收线 |
 | 交付 | Docker Compose 全栈、GHCR 多架构镜像、REST API、CLI、pre-commit 自检 |

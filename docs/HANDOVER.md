@@ -15,38 +15,38 @@
 | 工作树 | 本轮改动按「feat → docs → ci → docs」分开提交（见 §6 清单），工作树干净 |
 | 应用版本 | `0.2.0`（`package.json` / `apps/api/pyproject.toml` 一致） |
 | 引擎版本 | `engine_version = 1.0.0`（`apps/api/src/deaiify/engine/version.py`，独立于应用版本） |
-| 规模 | 跟踪文件 196 个；Python 包 6847 行 / 测试 3449 行（56 + 20 个 .py）；Web 端 TS+TSX+CSS 7833 行（51 个文件，含 e2e 8 个 924 行） |
+| 规模 | 跟踪文件 202 个；Python 包 7021 行 / 测试 3623 行（56 + 20 个 .py）；Web 端 TS+TSX+CSS 8842 行（57 个文件，含 e2e 11 个 1311 行） |
 
 ### 门禁基线（2026-12-13 实测）
 
 | 门 | 命令 | 结果 |
 |---|---|---|
-| 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **206 passed, 1 skipped**（77s；207 收集） |
+| 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **216 passed, 1 skipped**（213s；217 收集，2026-12-14 重测） |
 | 后端静态 | `uv run --project apps/api ruff check apps/api` | All checks passed |
 | 后端格式 | `uv run --project apps/api ruff format --check apps/api` | 已格式化（文件数随新增测试变化，见运行输出） |
 | 前端单测 | `pnpm --filter web test` | **91 passed（11 files）** |
 | 前端类型 | `pnpm --filter web exec tsc --noEmit` | 退出 0 |
 | 前端 lint | `pnpm --filter web lint` | 退出 0 |
-| e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **41 passed（10 spec）**（需先按 §3.2 起三件套） |
+| e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **45 passed（11 spec）**（需先按 §3.2 起三件套） |
 | 编码 | `$env:PYTHONIOENCODING="utf-8"; python .github/scripts/check_encoding.py` | 全部合法 UTF-8 |
 
 > 后端测试为什么不用 `uv run ... pytest`：本机应用控制策略会拦 `pytest.exe`（`os error 4551`），详见 §3.1。
 
 唯一 skip：`apps/api/tests/test_health.py:102`，需要标准栈 PG + Redis（CI 的 `api-int` job 或本机 compose 才会跑）。
 
-**用例分布**（`pytest --collect-only` 实测）：
+**用例分布**（`pytest --collect-only` 实测，2026-12-14）：
 
 ```
-test_api_batch           21   test_cli_lex             14   test_config_toml    9
-test_api_providers       19   test_engine              11   test_api_analyze    9
-test_cli                 17   test_privacy_history     11   test_api_styles     8
-test_register            15   test_api_lexicons        12   test_segment        8
-test_weights             15   test_corpus               7   test_health         6
-test_api_rewrite         14   test_api_rewrite_respx    4   test_cli_serve      4
-test_config               3
+test_api_providers       23   test_api_batch           21   test_cli                17
+test_register            15   test_weights             15   test_cli_lex            14
+test_api_rewrite         14   test_engine              13   test_privacy_history    12
+test_api_lexicons        12   test_segment             11   test_config_toml         9
+test_api_analyze          9   test_api_styles           8   test_corpus              7
+test_health               6   test_api_rewrite_respx    4   test_cli_serve           4
+test_config               3                                         共计 217（216 passed + 1 skipped）
 ```
 
-e2e：`apps/web/e2e/` 下 10 个 spec —— `smoke` 11（含 5 个页面可达，**由 `for` 循环生成**）/ `editor` 6 / `batch` 4 / `rewrite` 4 / `workspace-tools` 4 / `history-paging` 3 / `privacy` 3 / `batch-retry` 2 / `lexicon` 2 / `styles` 2 = **41**。
+e2e：`apps/web/e2e/` 下 11 个 spec —— `smoke` 11（含 5 个页面可达，**由 `for` 循环生成**）/ `editor` 6 / `workspace-tools` 5 / `batch` 4 / `rewrite` 4 / `history-paging` 3 / `lexicon` 3 / `privacy` 3 / `batch-retry` 2 / `settings` 2 / `styles` 2 = **45**。
 
 > `npx playwright test --list` 才是权威计数。用 `grep '^\s*test('` 会漏掉循环生成的 5 条，只数到 21。
 
@@ -516,7 +516,7 @@ node node_modules/@playwright/test/cli.js test
 2. **别拿可见文本当去重指纹**。历史表的「时间 + 模型 + 字数」拼起来会撞，`new Set(innerText).size < 行数` 并不代表有重复行。为此给 `<tr>` 加了 `data-id={it.id}`（只服务 e2e，不参与逻辑）。
 3. **Δ 徽标晚于「采纳」按钮出现**。`rewrite.spec.ts` 原来在 `采纳` 可见后立刻 `allTextContents()` 抓 `^-?\d+$`，偶发为空——Δ 是随后的 `score` 帧才填的。改成等 `getByTitle("AI 味下降")` 出现再读。
 
-另外把工作台的词库列表请求改成**失败重试一次**（1.2s 后补发）：它只在挂载时发一次，一次瞬断（代理重启 / 限流）就会让整个词库组永久消失，用户看到的是"我建的词库没了"。全量 e2e 从 39 passed / 2 failed 变为 **41 passed**，`lexicon.spec.ts:51` 与 `rewrite.spec.ts:107` 各重复跑 3 次也稳定绿。
+另外把工作台的词库列表请求改成**失败重试一次**（1.2s 后补发）：它只在挂载时发一次，一次瞬断（代理重启 / 限流）就会让整个词库组永久消失，用户看到的是"我建的词库没了"。全量 e2e 从 39 passed / 2 failed 变为 **41 passed**（2026-12-14 再扩到 **45 passed / 11 spec**），`lexicon.spec.ts:51` 与 `rewrite.spec.ts:107` 各重复跑 3 次也稳定绿。
 
 ---
 

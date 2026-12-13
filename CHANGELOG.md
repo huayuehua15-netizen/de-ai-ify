@@ -5,7 +5,49 @@
 
 ## [Unreleased]
 
-### 新增
+### 新增（2026-12-14）
+
+- **内置词库可只读浏览**：`GET /api/v1/lexicons/builtin` 除 `total` / `disabled` 外新增 `groups`
+  （按 `layer × lang` 分组，每组带 `count` 与词条正文），`/lexicon` 页据此提供「浏览词条清单」面板
+  （语种/层筛选 + 关键词筛选 + 点击停用/恢复）。此前 961 条内置词条在界面上完全不可见，
+  用户想停用「综上所述」只能凭记忆把原词默写进输入框
+- **供应商可停用/启用**：`PATCH /api/v1/providers/{id}` 支持 `enabled`；停用后该供应商从工作台与
+  批量的模型下拉里消失（`resolve_for_engine` 对它一律 404「不存在或已停用」），`/settings` 行上
+  显示「已停用」并可一键恢复；`set_default` 会顺手重新启用（否则「默认」指向一个不可用项），
+  默认项被停用后详情区如实说明「已停用 —— 改写时不会使用」
+- **`/health` 的 `store_mode` 有了第二个消费者**：`/history` 页不再用「有没有 stored_text」反推隐私模式
+
+### 修复（2026-12-14）
+
+- **词条 `weight` 从未参与评分**：`weight` 列存在、API 校到 `(0,10]`、DB 有列，
+  `detectors/cliche.py` 却只 `len(hits) * ctx.per100`，`template.py` 同理——docs §5.6 承诺的
+  「自定义词库与内置词库合并计权」是空话，一个重要词条和一个顺带词条等价。现两个检测器都按
+  `Σweight × 每百字` 计分；正则层为此把 `str` 升级成 `PatternTerm(text, pattern, weight)`
+  （`engine/lexicon.py`），`find_patterns` 一并返回权重。corpus AI 均分 67.9 → 69.3、人写 19.0 不变
+- **手动清空正文后草稿还留着**：`components/workspace.tsx` 的草稿 effect 开头是
+  `if (!text.trim()) return`——它在挂定时器**之前**就返回，于是 `draft-store` 里
+  「`text.trim().length < MIN_DRAFT_CHARS` → `removeItem`」那条分支永远走不到。手动删空正文再刷新，
+  顶部仍弹「已恢复上次未完成的草稿」。去掉早退，让节流定时器照常跑，删键路径复活
+- **`/history` 在 optin 部署里谎报隐私模式**：`hasAnyText = items.some(i => i.stored_text)` 一个布尔
+  同时当「是否 optin」和「是否有记录」，而说明条的条件又把「没有原文」挂在「有记录」上——
+  optin 下用户从没勾过保存时，页头会说他处在隐私模式。改为按 `/health` 的 `store_mode` 判定，
+  并区分「never 部署」与「optin 但这批没勾保存」两种空态文案
+- **`store=never` 也写 `expires_at`**：`services/history.py` 的 `if settings.history_ttl_days:` 不看
+  `settings.store`，而 never 模式下根本不存原文、TTL 没有清理对象（docs §8.2 只对 optin 承诺 TTL）。
+  补 `and settings.store == "optin"`
+- **分句把成对引号/括号里的内容切断**：`engine/segment.py` 只合并收尾引号与连续终止符，没有配对
+  深度判断，`「他点点头。」她说。` 会被切成三段。现补成对 `“”‘’「」『』（）()【】《》` 与 `[…`
+  的深度跟踪（ASCII `"` 无法判定开合故不收）；`…` 自身仍是终止符，`……` 照常断句
+- **名词化检测漏掉「-化/-性/-度/-率/-力」这一整类**：docs §5.3 承诺的中文后缀一条都没实现，
+  只有「进行+名词」骨架与英文 `-tion/-ment/-ness/-ity`。补 `_ZH_SUFFIX_PAT` 固定词白名单
+  （`数字化/智能化/…化`、`重要性/可行性/…性`、`满意度/精准度`、`转化率/留存率`、`竞争力/影响力`），
+  并与骨架做重叠去重，避免「进行数字化转型」被算两次
+- **Playwright 在 Next 16 下整片假失败**：日志里是
+  `Blocked cross-origin request to Next.js dev resource /_next/hmr from "127.0.0.1"`，
+  表现为「React 不 hydrate、所有交互用例超时」。`next.config.ts` 补
+  `allowedDevOrigins: ["127.0.0.1", "localhost", "::1"]`（生产构建不受影响）
+
+### 新增（历史）
 
 - 单条删除历史：`DELETE /api/v1/history/{id}` + `/history` 页每行的「删除」按钮。
   docs §4.3 从 v0.1 就承诺「支持一键清除全部与单条删除」，但实现里只有一键清除——
@@ -88,7 +130,9 @@
   `await`，否则同一瞬间的两个重试请求可能都通过检查）
 - **e2e 从 32 例扩到 41 例**（10 个 spec）：新增 `workspace-tools.spec.ts`（4，复制真的进剪贴板 /
   重新评分 / 草稿刷新恢复与丢弃）、`history-paging.spec.ts`（3，首屏 50 行、翻页去重、删一行不丢后几页）、
-  `batch-retry.spec.ts`（2，`[[FAIL]]` 造失败后只重跑失败段、任务详情不会「失败 N 条 + 100%」）
+  `batch-retry.spec.ts`（2，`[[FAIL]]` 造失败后只重跑失败段、任务详情不会「失败 N 条 + 100%」）；
+  2026-12-14 再补 4 例到 **45 例 / 11 spec**（`settings.spec.ts` 2 + `workspace-tools` 的「清空即删草稿」
+  1 + `lexicon.spec.ts` 的内置词条浏览 1）
 
 - **界面整体重做：「红笔 · 纸稿」**（`apps/web/app/globals.css` + 全部 12 个组件）。原来的界面是
   一套通用 SaaS 灰白圆角（`zinc-*` + `rounded-full` + 卡片阴影），而产品做的事恰恰是「去掉 AI 味」——
@@ -96,8 +140,8 @@
   标题与数字、方角细边、虚线装订线、印章式档位徽标、马克笔划线高亮；深色模式同步换纸为墨。
 - **`/settings` 重做成「供应商列表 + 添加向导」**：原来是一屏平铺的表单，配置第二个供应商时
   分不清正在编辑谁。左侧列出已配置项（含默认标记与密钥状态点），右侧详情；「+ 添加供应商」
-  进预设网格（DeepSeek / 智谱 / Kimi / MiniMax / 百炼 / Ollama / 任意 OpenAI 兼容），点一个再填 key。
-  保存前可「测试连通性」列出可用模型，不消耗 token
+  进预设网格（DeepSeek / 智谱 / Kimi / MiniMax / 百炼 / OpenAI 官方 / Anthropic / 商汤日日新 /
+  Ollama / 任意 OpenAI 兼容，共 10 个预设），点一个再填 key。保存前可「测试连通性」列出可用模型，不消耗 token
 
 ### 修复
 

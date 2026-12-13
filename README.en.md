@@ -159,8 +159,8 @@ Secrets — API keys and DSNs — are read only from the environment or `.env`, 
 | Item | Status |
 |---|---|
 | Scoring engine | 8 dimensions, 961 bilingual terms, 7 registers; target < 100 ms for 10k characters (measured ~30 ms) |
-| Backend tests | `206 passed, 1 skipped` (pytest; API, engine, corpus, privacy, batch, CLI, config, weights) |
-| Frontend tests | 91 Vitest unit tests + 41 Playwright e2e cases (scoring, rewrite, diff, privacy persistence, batch export and per-item length limit, batch retry of failed items, history paging, draft restore and copy, local-model hint, custom styles) |
+| Backend tests | `216 passed, 1 skipped` (pytest; API, engine, corpus, privacy, batch, CLI, config, weights) |
+| Frontend tests | 91 Vitest unit tests + 45 Playwright e2e cases (scoring, rewrite, diff, privacy persistence, batch export and per-item length limit, batch retry of failed items, history paging, draft restore and copy, local-model hint, custom styles, provider enable/disable, built-in lexicon browsing) |
 | CI | 5 jobs: encoding check, ruff + pytest, PostgreSQL + Redis integration, web lint/build/unit/e2e, uv drift probe |
 | Regression gate | AI corpus mean ≥ 65, human corpus mean ≤ 35; thresholds are not adjusted to make tests pass |
 | Delivery | Docker Compose, multi-arch GHCR images, REST API, CLI, pre-commit checks |
