@@ -1,8 +1,15 @@
 # de-ai-ify 开发文档
 
-> **文档版本** v0.14 · **最后更新** 2026-12-07（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
+> **文档版本** v0.15 · **最后更新** 2026-12-13（Asia/Shanghai）· **状态** M0–M5 全部实现，CI 五 job + Docker 双矩阵全绿，v0.2.0 已发布；v0.3 起支持自定义风格
 > **一句话**：一个可完全自托管的开源工具，用于检测并去除 AI 生成文本的"AI 味"，让 AI 辅助写作更自然、更具体、更像人写的。
 > **修订**
+> - **v0.15（2026-12-13）**：补齐五处「README / 文档承诺了、界面却没做」的缺口，一次收口。
+>   ① **复制改写结果**：新增 `apps/web/lib/clipboard.ts`（`copyText` / `downloadText`，`navigator.clipboard` 在非安全上下文是 undefined，必须回退 `execCommand("copy")`；下载要延后一拍 revoke 否则部分浏览器取消），工作台补「复制全文」与「复制这一版」，批量页改为复用同一份实现，轻提示走独立 `copyNotice`（不占错误位、不冒充「已采纳」）。
+>   ② **重新评分**：版本 Tabs 补「重新评分」——对已完成正文重跑一次 `POST /analyze`，刷新 `scoreAfter` / `delta`，正文、gate 结论、attempts 一概不动（那三样是改写当时的事实）。纯本地、不花模型 token；用**当前**词库组合，所以改了词库分数会真的变。同刻只允许一个（`rescoringRef` 重入闸，state 更新异步、连点会进两次）。
+>   ③ **草稿本地持久化**：新增 `apps/web/lib/draft-store.ts`（`DRAFT_KEY = "deaiify:draft:v1"`，JSON 带版本号与时间戳，`MIN_DRAFT_CHARS = 8`，解析失败一律当没有草稿），工作台恢复时给一条可「知道了 / 丢掉草稿」的提示条，写入节流 800ms，清空时连草稿一起删。**只存正文不存评分结果**：findings 里的下标与正文是一对，缓存下来的下标一旦错位高亮就会错到别处。
+>   ④ **历史分页**：`GET /history` 增加 `?limit&offset`（默认 50/0，上限 200），`/history` 页改成「加载更多」式向后翻 + 按 id 去重（翻页期间有新记录写入时 offset 会错位，去重兜住重复、漏掉的刷新即回），底部文案区分「已加载 N 条」与「共 N 条」，一键清除在翻过页后改称「一键清除全部」并提示包含未加载的更早记录。
+>   ⑤ **批量重试**：新增 `POST /batch/{job_id}/retry`，把该任务里失败的条目就地复位成 `pending` 重跑，成功的条目（正文/分数/attempts）原样保留——一批 50 条挂 3 条时不必重建整批、不必为 47 条成功结果重付模型费用；三种前置条件不满足走 409（`batch_busy` / `batch_not_retryable` / `nothing_to_retry`）。
+>   测试基线：后端 **206 passed / 1 skipped**（新增 `test_api_batch.py` 6 例重试用例、`test_privacy_history.py` 3 例分页用例），前端 **91（11 files）**（新增 `draft-store.test.ts` 14 例）。
 > - **v0.14（2026-12-07）**：界面从通用 SaaS 灰白（`zinc-*` + `rounded-full` + 卡片阴影）整体重做为「红笔 · 纸稿」校对台语义——暖纸底 + 墨色字 + 朱红校对标色、宋体承担标题与数字、方角细边、虚线装订线、印章式档位徽标、马克笔划线高亮；深色模式同步换纸为墨。`/settings` 同步重做为「供应商列表 + 添加向导」（左列表含默认标记与密钥状态点，右侧详情，新增供应商走预设网格）。组件类一次性收敛到 §10.1 那组语义类，组件里不再出现颜色工具类。同时把顶栏主按钮被挤出视口 400px 的 bug 一并修掉：无层 CSS 永远压过 Tailwind v4 的 `@layer utilities`，所以 `.field` / `.btn` / `.chip` 等组件类必须待在 `@layer components` 里。
 > - **v0.13（2026-12-06）**：按代码校准 §5.1 / §5.5 / §6.2 / §6.3 / §6.5 / §7.2 / §7.3 / §7.4 / §9 / §12.2 / §12.3，并补上文档承诺但代码缺的几处（`DELETE /history/{id}` 单条删除、`proxy.ts` 服务端注入鉴权头、`/health` 的 `store_mode` 与 `batch` 段、`DEAIIFY_WEIGHTS_FILE` 权重覆盖、`purge_expired` 启动钩子、`deaiify.toml` 配置层、`lex add` / `lex import`、`serve --api-docs`）。§5.4 的「权重可被高级用户覆盖」从空话变成可用开关。
 > - **v0.12（2026-12-06）**：批量页补上单条字数上限的可见性。后端是按条校验的（`api/routers/batch.py`：`if len(item.text) > settings.max_text_chars` → `invalid_text`「第 N 条超过 X 字上限」），只要一条超就整批 400；而 `/batch` 页只有总字数（`totalChars`），上限 `limits.max_text_chars` 从 `/health` 拿——工作台读了、批量页没读。于是用户粘一篇长文，点「开始改写」→ 弹一句「第 3 条超了」→ 自己回去数到第 3 条。新增 `apps/web/lib/draft-limits.ts`（`oversizedIndexes` / `oversizeWarning`，9 例单测）与 `batch.spec.ts` 第 4 例：清单标红写明超出多少、提交按钮置灰、提示指明「第 1 条 20,001 字」；拆短后立刻恢复可提交。前端单测 68 → **77（10 files）**，e2e 31 → **32**。
@@ -660,6 +667,12 @@ class ModelProvider(Protocol):
   进度与分数仍在（前端明确提示这一点）。
 - 进程重启：启动时 `reconcile_interrupted()` 把遗留 `queued/running` 标为 `failed`，
   不会出现永远转圈的任务。
+- **只重试失败条目**：`POST /batch/{job_id}/retry` 把该任务里 `failed` 的条目就地复位成
+  `pending` 再跑一遍，成功的条目（含正文、分数、attempts）原样保留。一批 50 条挂 3 条时
+  不必重建整批、不必为 47 条已成功的结果重付模型费用。限制：原文只存进程内存
+  （`_REQS`，与 `_RESULTS` 同生共死），所以服务重启或任务被挤出 `_MAX_JOBS` 之后无法只重跑
+  失败项（返回 409 `batch_not_retryable`，提示重新创建）；同一任务不能并发重试
+  （409 `batch_busy`，靠 `_RUNNING` 集合在无 await 的同步段内检查+占位）。
 - **批量不提供 opt-in**：即便部署侧 `DEAIIFY_STORE=optin`，批量条目的历史行仍固定
   `store_text=False`（`services/batch.py:_record_history`）。一次 50 条批量落 50 份原文
   是用户没逐个确认过的，与"每次显式勾选"的隐私语义冲突。需要留档时用单篇改写。
@@ -696,6 +709,7 @@ class ModelProvider(Protocol):
 | POST | `/rewrite/stream` | 同上，SSE | ✅ |
 | POST | `/batch` | 创建批量任务 `{items:[...]}` → `job_id` | 否 |
 | GET | `/batch/{job_id}` | 批量任务状态与结果 | 否 |
+| POST | `/batch/{job_id}/retry` | 只重跑该任务里**失败**的条目（成功项原样保留）。任务仍在跑 → 409 `batch_busy`；原文已不在内存（服务重启/被挤出）→ 409 `batch_not_retryable`；没有失败项 → 409 `nothing_to_retry` | 否 |
 | GET | `/lexicons` / POST | 词库列表/创建（可带初始词条） | — |
 | GET/PATCH/DELETE | `/lexicons/{id}` | 词库读写（DELETE 级联删词条） | — |
 | POST/DELETE | `/lexicons/{id}/terms[/{tid}]` | 追加词条 / 删单条 | — |
@@ -703,7 +717,7 @@ class ModelProvider(Protocol):
 | GET | `/lexicons/{id}/export` | 导出（`?format=csv\|json`，attachment 下载） | — |
 | GET | `/lexicons/builtin` | 内置词库统计 + 停用清单 | — |
 | PUT | `/lexicons/builtin/disabled` | 批量停用/恢复内置词条（幂等） | — |
-| GET | `/history` | 改写历史（never 模式 stored_text 恒 null） | — |
+| GET | `/history` | 改写历史（never 模式 stored_text 恒 null）；`?limit=<1..200>&offset=<n>` 倒序分页，默认 `limit=50&offset=0` | — |
 | DELETE | `/history` | 一键清除历史（docs §8.2） | — |
 | DELETE | `/history/{id}` | 删除单条历史（§4.3 承诺的「单条删除」；不存在返回 404 `not_found`） | — |
 | GET | `/providers/presets` | 供应商预设（10 个：OpenAI/Anthropic/DeepSeek/智谱/Kimi/MiniMax/百炼/商汤日日新 Token Plan/Ollama/自定义） | — |
@@ -815,6 +829,9 @@ event: done     data: {"versions":2,"elapsed_ms":8421}
 | 400 | `invalid_batch` | 批量超 50 条 / 单条超字数上限 |
 | 401 | `unauthorized` | 配置了 API key 但缺失/错误 |
 | 404 | `not_found` | 词库/词条/风格/供应商/批量任务/历史记录不存在 |
+| 409 | `batch_busy` | 重试时该批量任务仍在运行（等它结束） |
+| 409 | `batch_not_retryable` | 重试时原文已不在进程内存（服务重启或任务已被挤出缓存），只能整批重建 |
+| 409 | `nothing_to_retry` | 重试时该任务没有失败条目 |
 | 422 | `validation_error` | schema 不符 |
 | 429 | `rate_limited` | 限流（默认 60 req/min/IP） |
 | 502 | `provider_error` | 上游模型返回错误（附上游状态码） |
@@ -834,6 +851,12 @@ event: done     data: {"versions":2,"elapsed_ms":8421}
 > `terms_limit` 是词库上限 500 条（`_MAX_TERMS_PER_LEXICON`）、`provider_limit` 是
 > 供应商上限 20 条（`services/providers.py` 的 `_MAX_CONFIGS`），两者名字像但管的是
 > 不同东西。
+>
+> **实现注记（2026-12-13）**：三个 `batch_*` / `nothing_to_retry` code 走的是同一条
+> 显式 status 路径（`routers/batch.py` 里 `raise ApiError(exc.code, exc.message, 409)`），
+> 没有进 `HTTP_CODE_MAP`——它们是「状态冲突」而不是参数错，落 400 会让前端没法区分
+> 「你传错了」与「现在不行」。`GET /history` 的 `offset` / `limit` 越界则是 FastAPI
+> `Query(ge=0)` / `Query(le=200)` 直接给 422 `validation_error`，不进这张表。
 
 ### 7.5 鉴权与限流
 
@@ -935,7 +958,8 @@ de-ai-ify/
 │  │  ├─ components/           # workspace/ editor（含 overlay 高亮层）/ score-panel/ diff-view/
 │  │  │                        # version-tabs/ char-limit/ health-badge/ 以及 5 个页面组件
 │  │  ├─ lib/                  # api.ts sse.ts types.ts diff.ts styles.ts batch-split.ts
-│  │  │                        # batch-export.ts model-hint.ts（手写契约，未做 codegen）
+│  │  │                        # batch-export.ts model-hint.ts selection.ts draft-limits.ts
+│  │  │                        # clipboard.ts draft-store.ts（手写契约，未做 codegen）
 │  │  ├─ e2e/                  # Playwright 七个 spec
 │  │  ├─ proxy.ts              # 服务端给 /api/* 补 Authorization（§7.5），浏览器零凭证
 │  │  └─ package.json
@@ -997,12 +1021,12 @@ de-ai-ify/
 
 | 路由 | 内容 | 要点 |
 |---|---|---|
-| `/` | 主编辑器 | 左：编辑区；右：评分面板（总分环 + 八维条 + findings 列表）；顶：模型/风格/词库/隐私徽标（`store_mode=optin` 时该徽标变为「保存这次原文」勾选）；底：版本 Tabs + Diff 切换 |
+| `/` | 主编辑器 | 左：编辑区；右：评分面板（总分环 + 八维条 + findings 列表）；顶：模型/风格/词库/隐私徽标（`store_mode=optin` 时该徽标变为「保存这次原文」勾选）；底：版本 Tabs（含「重新评分 / 采纳」）+ Diff 切换。编辑区下方「复制全文 / 清空」；有改写稿时「复制这一版」。正文自动存本地草稿（`localStorage`，节流 800ms），恢复时顶部给一条可「知道了 / 丢掉草稿」的提示 |
 | `/lexicon` | 词库管理 | 内置词库只读浏览/停用；自定义词库 CRUD（含改名/描述/语言）、CSV 导入导出 |
 | `/styles` | 风格管理 | 内置 5 种只读展示；自定义风格 CRUD（名称/描述/prompt），保存即出现在工作台 |
 | `/settings` | 设置 | 供应商列表 + 添加向导：左侧列已配置项（默认标记 / 密钥状态点 / 启用状态），右侧详情与编辑；「+ 添加供应商」进预设网格（DeepSeek / 智谱 / Kimi / MiniMax / 百炼 / Ollama / 任意 OpenAI 兼容）再填 key；保存前可「测试连通性」列出可用模型（不消耗 token）。key 存后端 `provider_configs`（Fernet 加密）或 env，UI 只回显掩码。**隐私开关不在 UI**：`DEAIIFY_STORE` 是部署级环境变量（改了要重启），UI 只能读 `/health` 的 `store_mode` 并在工作台给出「保存这次原文」的单次勾选 |
-| `/history` | 历史 | `store=never` 时显示空态说明，而非报错；optin 下每行可单独删除（`DELETE /history/{id}`） |
-| `/batch` | 批量改写 | 粘贴多段（`---` 分隔行或空行分段）或多选 `.txt/.md`（≤50）；`?job=<id>` 续看进度；逐条展示状态与分数变化；**跑完可「复制全部 / 导出 .txt」，每行也可单独复制 / 下载**（有正文的条目才算数）；单条超过 `limits.max_text_chars` 时清单标红、提交按钮置灰（后端按条校验，一条超就整批 400） |
+| `/history` | 历史 | `store=never` 时显示空态说明，而非报错；optin 下每行可单独删除（`DELETE /history/{id}`）；按 50 条一页倒序向后翻（「加载更多」，`?limit&offset`），底部说明当前是「已加载 N 条」还是「共 N 条」 |
+| `/batch` | 批量改写 | 粘贴多段（`---` 分隔行或空行分段）或多选 `.txt/.md`（≤50）；`?job=<id>` 续看进度；逐条展示状态与分数变化；**跑完可「复制全部 / 导出 .txt」，每行也可单独复制 / 下载**（有正文的条目才算数）；单条超过 `limits.max_text_chars` 时清单标红、提交按钮置灰（后端按条校验，一条超就整批 400）；有失败条目时进度面板出现「重试失败的 N 段」，只重跑那几条 |
 
 工作台与 `/batch` 顶部的「词库」chip 就是 `lexicon_ids` 的入口：不选就只用内置词库；
 内置停用清单（`/lexicon` 页的开关）是全局的，不需要也不应该在这里按次勾选。
@@ -1066,6 +1090,21 @@ de-ai-ify/
   `MAX_LEXICONS`，对齐 `RewriteRequest.styles` 与三个请求体的 `lexicon_ids`
   `max_length`）。到顶后未选中的 chip 置灰并 `aria-disabled`，title 说明原因——
   已选中的仍可取消。
+- **重新评分**（版本 Tabs 每张卡右侧）：对已完成正文再跑一次 `POST /analyze`
+  （纯本地，不花模型 token），只刷新 `scoreAfter` / `delta`。`before` 用**本次改写当时的
+  快照**而不是再取一次原文——它才是这段正文的对照物；`scoreBefore` 缺失时保留原 `delta`，
+  不凭空造一个。同一时刻只允许一版在算（`rescoringRef` 重入闸）。
+- **草稿**（`lib/draft-store.ts`）：只存正文、不存评分结果——`findings` 的下标与正文是
+  一对，缓存下来的下标一旦错位，高亮就会错到别处去；重算一次评分比缓存一份更可信。
+  写入节流 800ms（`localStorage` 是同步 IO，逐字符写会在长文上拖慢输入），
+  `text.trim().length < MIN_DRAFT_CHARS`（8）时删键而不是存空串——清空编辑区是明确的意思表示。
+  恢复走「挂载后 `setTimeout(0)` 再读」，不进 `useState` 初值（否则 SSR 首帧是空串、
+  客户端首帧是草稿，`hydration` 不一致），也不在 effect 里同步 `setState`。
+- **复制**（`lib/clipboard.ts`）：`navigator.clipboard` 在非安全上下文（明文 http 且非
+  localhost，自建部署常见的 `http://192.168.x.x:3000`）下是 `undefined`，必须回退
+  `document.execCommand("copy")`，两条都失败才提示用户改用导出。轻提示走独立的
+  `copyNotice` 而不是复用「已采纳」或错误位——复制不代表采纳，折叠进同一个状态位会让
+  「已采纳」在复制后消失，或者反过来。
 
 > **实现注记（2026-12-06）**：多选上限是**后端先有、前端后补**的一处契约漏洞。
 > `apps/api/src/deaiify/api/schemas.py:29` 的 `styles` 写着 `max_length=6`，

@@ -1,6 +1,6 @@
 # 进度交接
 
-> **最后更新** 2026-12-06（Asia/Shanghai）
+> **最后更新** 2026-12-13（Asia/Shanghai）
 > **用途**：给下一个接手的人（或下一轮的我）一份「现在在哪、为什么在这、下一步往哪走」的快照。
 > **不写什么**：规格与设计判断在 [`DEVELOPMENT.md`](./DEVELOPMENT.md)，改动历史在 [`CHANGELOG.md`](../CHANGELOG.md)。这份文档只记录状态、坑与未决项，三者不重复。
 
@@ -10,24 +10,24 @@
 
 | 项 | 值 |
 |---|---|
-| 分支 | `main`，与 `origin/main` 差 1 个提交（本地截图提交，**未 push**；上一批已推送） |
+| 分支 | `main`，与 `origin/main` 差 3 个提交（截图与文档，**未 push**） |
 | 最新提交 | `git log --oneline origin/main..HEAD` 才是权威，别抄这里 |
-| 工作树 | 干净（`git status --porcelain -uall` 为空） |
+| 工作树 | 本轮改动已按「代码 / 文档」拆成 2 个提交（见 §5），工作树干净 |
 | 应用版本 | `0.2.0`（`package.json` / `apps/api/pyproject.toml` 一致） |
 | 引擎版本 | `engine_version = 1.0.0`（`apps/api/src/deaiify/engine/version.py`，独立于应用版本） |
-| 规模 | 跟踪文件 196 个；Python 包 5307 行 + 测试 2486 行 / Web 端 TS+TSX+CSS 5851 行 |
+| 规模 | 跟踪文件 196 个；Python 包 6847 行 / 测试 3449 行（56 + 20 个 .py）；Web 端 TS+TSX+CSS 7833 行（51 个文件，含 e2e 8 个 924 行） |
 
-### 门禁基线（2026-12-06 实测，全绿）
+### 门禁基线（2026-12-13 实测）
 
 | 门 | 命令 | 结果 |
 |---|---|---|
-| 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **197 passed, 1 skipped**（133s；198 收集） |
+| 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **206 passed, 1 skipped**（77s；207 收集） |
 | 后端静态 | `uv run --project apps/api ruff check apps/api` | All checks passed |
-| 后端格式 | `uv run --project apps/api ruff format --check apps/api` | 75 files already formatted |
-| 前端单测 | `pnpm --filter web test` | **77 passed（10 files）** |
+| 后端格式 | `uv run --project apps/api ruff format --check apps/api` | 已格式化（文件数随新增测试变化，见运行输出） |
+| 前端单测 | `pnpm --filter web test` | **91 passed（11 files）** |
 | 前端类型 | `pnpm --filter web exec tsc --noEmit` | 退出 0 |
 | 前端 lint | `pnpm --filter web lint` | 退出 0 |
-| e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **32 passed（32）**（1.5m，需先按 §3.2 起三件套） |
+| e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **41 passed（10 spec）**（需先按 §3.2 起三件套） |
 | 编码 | `$env:PYTHONIOENCODING="utf-8"; python .github/scripts/check_encoding.py` | 全部合法 UTF-8 |
 
 > 后端测试为什么不用 `uv run ... pytest`：本机应用控制策略会拦 `pytest.exe`（`os error 4551`），详见 §3.1。
@@ -37,16 +37,16 @@
 **用例分布**（`pytest --collect-only` 实测）：
 
 ```
-test_api_providers       19   test_cli_lex             14   test_config_toml    9
-test_cli                 17   test_weights             15   test_api_analyze    9
-test_register            15   test_api_rewrite         14   test_api_styles     8
-test_api_batch           15   test_api_lexicons        12   test_segment        8
-test_privacy_history      8   test_engine              11   test_corpus         7
-test_health               6   test_api_rewrite_respx    4   test_cli_serve      4
+test_api_batch           21   test_cli_lex             14   test_config_toml    9
+test_api_providers       19   test_engine              11   test_api_analyze    9
+test_cli                 17   test_privacy_history     11   test_api_styles     8
+test_register            15   test_api_lexicons        12   test_segment        8
+test_weights             15   test_corpus               7   test_health         6
+test_api_rewrite         14   test_api_rewrite_respx    4   test_cli_serve      4
 test_config               3
 ```
 
-e2e：`apps/web/e2e/` 下 —— `smoke.spec.ts` 11（含 5 个页面可达，**由 `for` 循环生成**）/ `editor` 6 / `batch` 4 / `rewrite` 4 / `privacy` 3 / `lexicon` 2 / `styles` 2。
+e2e：`apps/web/e2e/` 下 10 个 spec —— `smoke` 11（含 5 个页面可达，**由 `for` 循环生成**）/ `editor` 6 / `batch` 4 / `rewrite` 4 / `workspace-tools` 4 / `history-paging` 3 / `privacy` 3 / `batch-retry` 2 / `lexicon` 2 / `styles` 2 = **41**。
 
 > `npx playwright test --list` 才是权威计数。用 `grep '^\s*test('` 会漏掉循环生成的 5 条，只数到 21。
 
@@ -302,6 +302,90 @@ export function atCapBlocking(prev: string[], id: string, cap: number): boolean;
 
 教训：**「后端按条校验」和「前端只显示汇总」是一对固定坏搭档**——汇总数字让人以为还有余量。
 
+### 2.16 工作台三处「README 写了、界面上没有」（已修）
+
+`README.md:39` 那句「多版本 Tabs 可采纳、撤销、**重新评分**」里，前两项早就有，第三项一直没做；
+同一页还有「复制改写稿只能手动框选」和「刷新一下正文就没了」这两个日常痛点。三件事一起补。
+
+**① 复制**（新 `apps/web/lib/clipboard.ts`）：`copyText()` / `downloadText()`。批量页本来就有一套
+实现，抽出来两处共用。踩点是 `navigator.clipboard` 在**非安全上下文**（明文 http 且非 localhost，
+自建部署最常见的 `http://192.168.x.x:3000`）下是 `undefined`，直接用会静默失败——所以必须补一条
+`document.execCommand("copy")` 的兜底，两条都失败才提示「改用导出」。工作台补了「复制全文」
+（编辑区下方）与「复制这一版」（版本 Tabs 旁）。提示走独立的 `copyNotice`（绿色 `role="status"`，
+2.6s 自散）：**复制不代表采纳**，塞进 `adoptedFrom` 会让「已采纳」在复制后消失，塞进错误位又会让
+一次成功操作看起来像出错。
+
+**② 重新评分**（`version-tabs.tsx` + `workspace.tsx` 的 `handleRescore`）：对已完成正文再跑一次
+`POST /analyze`。这不是重复劳动——SSE 里的 `score` 帧是**服务端在闸门那一刻、用当次请求的词库**
+算出来的，用户在页面上改了词库它不会变；重评分用**当前**词库组合，所以分数会真的动，而且纯本地、
+不花模型 token。只刷新 `scoreAfter` / `delta`，正文、gate 结论、`attempts` 一概不动（那三样是改写
+当时的事实，重评分不该改写历史）。`before` 优先用本次改写当时的快照；`scoreBefore` 缺失时保留原
+`delta`，不凭空造一个。同一时刻只允许一版在算：`rescoringRef` 做重入闸（`state` 更新是异步的，
+连点会同时进两次）。
+
+**③ 草稿**（新 `apps/web/lib/draft-store.ts`，`DRAFT_KEY = "deaiify:draft:v1"`）：存 JSON（带 `v: 1`
+与 `savedAt`），版本不对或解析失败一律当「没有草稿」，不让坏数据把工作台卡死。三条边界想清楚了：
+
+- **只存正文，不存评分结果**。评分是本地算的，重算比缓存更可信；更要紧的是 `findings` 里的下标
+  与正文是一对，缓存下来的下标一旦错位，高亮就会错到别处去。
+- 写入节流 **800ms**（`localStorage` 是同步 IO，逐字符写会拖慢长文输入）；`text.trim().length < 8`
+  时**删键**而不是存空串——清空编辑区是明确的意思表示。
+- 恢复走「挂载后 `setTimeout(0)` 再读」：不能进 `useState` 初值（SSR 首帧是空串、客户端首帧是草稿，
+  hydration 会不一致），也不能在 effect 里同步 `setState`（级联渲染）。恢复后给一条可「知道了 /
+  丢掉草稿」的提示条——前者只收起提示、正文继续留着，后者连 localStorage 一起清。
+
+### 2.17 历史页只能看最近 50 条（已修）
+
+`GET /history` 的 `limit` 默认 50、上限 200，前端 `fetchHistory(200)` 一把梭：记录超过 200 条之后
+更早的全看不见，而底部的「共 N 条记录」还会理直气壮地报一个错的数字。
+
+后端加 `offset`（`Query(ge=0)`），**契约不变**——仍是裸数组 `list[HistoryOut]`，因为前端已有的
+`fetchHistory()` 与 `privacy.spec.ts` 都按数组读，加外层包装是破坏性改动。前端改成「加载更多」：
+拿满一页就认为可能还有下一页，`offsetRef` 记已加载条数（用 `ref` 而不是读 `items.length`，`loadMore`
+在 `await` 之后需要的是**发请求那一刻**的 offset），追加时按 `id` 去重——翻页期间有新记录写入，
+`offset` 会错位导致重复返回上一页尾部，去重兜住重复，漏掉的那条刷新即回。删单条时**就地摘掉这一行**
+而不是 `reload()`：整页重拉会把用户已经翻到的后几页一起丢掉，而删一行并不改变其余行的相对顺序。
+翻过页后「一键清除」改称「一键清除全部」并 `title` 说明包含未加载的更早记录——它清的确实是整张表。
+
+`why offset 不是游标`：这张表主键是「哈希 + 风格 + 写入时刻」，没有单调递增序列，游标分页得先造一个；
+而历史页只是给人往回翻，几十上百条的量级下 offset 的代价可以忽略。
+
+### 2.18 批量挂了 3 条只能重建整批（已修）
+
+一批 50 条里挂 3 条，原来的唯一出路是**重新提交整批**——为 3 条失败重付 47 次模型费用。
+`POST /batch/{job_id}/retry` 只重跑失败的条目：就地复位成 `pending`，走**同一条** `_run_job` 路径
+（只是把下标换成 `targets`），所以进度统计、落库、历史记录、闸门行为全部与首次执行一致，不会出现
+两套语义。
+
+原文按隐私约定不落库，所以重试所需的 `req` 只能留在进程内存：新增 `_REQS[job_id] = (req, style)`，
+与 `_RESULTS` **同生共死**——`_remember()` 裁剪时必须一起 `pop`，否则被裁掉的原文会永远留在内存里，
+内存上限与隐私承诺同时破掉。三种前置条件不满足都走 409，且都**不是 bug**：
+
+| 情况 | code | 用户该做什么 |
+|---|---|---|
+| 任务还在跑 | `batch_busy` | 等它结束 |
+| 原文已不在内存（重启 / 被挤出 `_MAX_JOBS`） | `batch_not_retryable` | 重建整批 |
+| 一条失败的都没有 | `nothing_to_retry` | 按钮本该禁用，直连 API 才撞到 |
+
+并发检查放在**同步函数** `start_retry()` 里：检查与 `_RUNNING.add()` 之间不能有 `await`，否则同一
+瞬间的两个重试请求可能都通过检查、两个协程同时改同一份 `_RESULTS`。重试时 `_set_status` 要
+`clear_error=True` 抹掉上次的整批级原因（如「全部 N 条均失败」），否则任务明明在跑，前端还挂着一条
+已经过期的失败理由。
+
+### 2.19 词库列表一次瞬断就永久消失（已修）
+
+工作台的词库组是 `useEffect([])` 里一次 `fetchLexicons()` 拉回来的，`catch` 里只有一行注释、
+没有重试也没有提示。而这条请求和改写流共用同一条 Next→FastAPI 代理：代理重启、限流 429、
+SSE 长时间占住连接，任何一次瞬断都会让**整个词库组从顶栏消失**（`lexicons.length > 0` 才渲染），
+用户看到的是"我刚建的词库没了"，且只能靠手动刷新才发现。
+
+现在失败后隔 1.2s 补发一次，两次都失败才按"没有词库"处理（仍不弹错——词库是增强项，不该挡住
+评分与改写，只是不该一次就放弃）。清理函数要同时 `clearTimeout`，否则组件卸载后补发的那一次
+会把结果 `setState` 到已经卸掉的树上。
+
+这条是 e2e `lexicon.spec.ts` 偶发红（`chip` 找不到，但 `GET /lexicons` 用 curl 查得到）暴露的：
+单独跑必绿、全量跑必红，典型的"前一条用例的上游请求把连接占满/打了一下限流"。
+
 ---
 
 ## 3. 环境坑（Windows / 本机特有，重新踩一遍要半小时）
@@ -413,6 +497,26 @@ node node_modules/@playwright/test/cli.js test
 - `apps/api/src/deaiify/cli.py` 的 `lex_disable` 末尾曾有死代码 `_ = list_disabled  # 保持导入可见，便于扩展`，已删（连同那个只为它存在的导入）；顺带删掉 `AnalyzeRequest.store`——`routers/analyze.py` 自己写着"analyze 不落库"，这个字段从来没有消费者。
 - `apps/api/src/deaiify/providers/base.py` 的 `_iter_to_text()` 与 `ProviderCapabilities` 已删（零引用，`capabilities()` 从未进入协议）；`api/ratelimit.py` 的 docstring 已改为如实描述进程内语义。
 - `docs/DEVELOPMENT.md` §8.1 里 `settings` / `api_keys` 两张表是 **v1.1 规划**，当前无对应模型。
+
+### 4.4 测试缺口（本轮已补齐，留作记录）
+
+上一轮记的四条缺口（草稿持久化 / 重新评分 / 历史分页 / 批量重试）**现在都有 e2e 了**：
+
+| 功能 | 单测 | 新增 e2e |
+|---|---|---|
+| 复制全文 / 复制这一版 | — | `workspace-tools.spec.ts`（读 `navigator.clipboard.readText()` 核对真的进剪贴板） |
+| 重新评分 | — | `workspace-tools.spec.ts`（重评分前后正文一致、提示含 `AI 味 NN`） |
+| 草稿持久化 | `lib/draft-store.test.ts` 14 例 | `workspace-tools.spec.ts`（刷新恢复 / `丢掉草稿` 后 localStorage 为空） |
+| 历史分页 | `test_privacy_history.py` 3 例 | `history-paging.spec.ts`（首屏 50 行、翻页不重复、删一行不丢后几页、offset 越界返回空） |
+| 批量重试 | `test_api_batch.py` 6 例 | `batch-retry.spec.ts`（`[[FAIL]]` 造失败 → 只重跑失败段；任务详情不会「失败 N 条 + 100%」） |
+
+写 e2e 时踩到的两个坑，都写进用例注释了：
+
+1. **`window.confirm` 在 Playwright 里默认被 dismiss**。不接管 `page.on("dialog")` 的话，点「删除历史」等于没点，表现是"行数一直不变"——很像功能 bug，实测等了 15s 才失败。凡是被 `confirm()` gate 住的操作，用例必须先 accept。
+2. **别拿可见文本当去重指纹**。历史表的「时间 + 模型 + 字数」拼起来会撞，`new Set(innerText).size < 行数` 并不代表有重复行。为此给 `<tr>` 加了 `data-id={it.id}`（只服务 e2e，不参与逻辑）。
+3. **Δ 徽标晚于「采纳」按钮出现**。`rewrite.spec.ts` 原来在 `采纳` 可见后立刻 `allTextContents()` 抓 `^-?\d+$`，偶发为空——Δ 是随后的 `score` 帧才填的。改成等 `getByTitle("AI 味下降")` 出现再读。
+
+另外把工作台的词库列表请求改成**失败重试一次**（1.2s 后补发）：它只在挂载时发一次，一次瞬断（代理重启 / 限流）就会让整个词库组永久消失，用户看到的是"我建的词库没了"。全量 e2e 从 39 passed / 2 failed 变为 **41 passed**，`lexicon.spec.ts:51` 与 `rewrite.spec.ts:107` 各重复跑 3 次也稳定绿。
 
 ---
 
