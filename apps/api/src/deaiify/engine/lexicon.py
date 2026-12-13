@@ -43,12 +43,24 @@ class Term:
     compiled: re.Pattern[str] | None = None
 
 
+@dataclass(frozen=True)
+class PatternTerm:
+    """一条正则词条（内置 templates 层或自定义 regex 词条）。
+
+    `weight` 与字面层 `Term.weight` 同义：自定义词条的权重参与计分（§5.6 合并计权）。
+    """
+
+    text: str
+    pattern: re.Pattern[str]
+    weight: float = 1.0
+
+
 @dataclass
 class LexiconSet:
     """一次分析使用的词库快照。"""
 
     literal: dict[str, list[Term]] = field(default_factory=dict)  # layer → terms
-    patterns: dict[str, list[tuple[str, re.Pattern[str]]]] = field(default_factory=dict)
+    patterns: dict[str, list[PatternTerm]] = field(default_factory=dict)
 
     def hit_terms(self, layer: str) -> list[Term]:
         return self.literal.get(layer, [])
@@ -77,6 +89,32 @@ def built_in_count() -> int:
     return sum(len(_read_entries(layer, lang)) for layer in LAYERS for lang in ("zh", "en"))
 
 
+def built_in_groups(*, limit: int = 2000) -> list[dict]:
+    """内置词条清单（只读浏览，docs §10.1「内置词库只读浏览」）。
+
+    按 (layer, lang) 分组返回，每组带条数与词条正文；正则会原样给出（含元字符），
+    前端渲染时原样显示即可。`limit` 是防御性上限——当前总量 961 条远低于此。
+    """
+    groups: list[dict] = []
+    budget = limit
+    for layer in LAYERS:
+        for lang in ("zh", "en"):
+            entries = _read_entries(layer, lang)
+            if not entries:
+                continue
+            shown = entries[: max(budget, 0)]
+            budget -= len(shown)
+            groups.append(
+                {
+                    "layer": layer,
+                    "lang": lang,
+                    "count": len(entries),
+                    "terms": list(shown),
+                }
+            )
+    return groups
+
+
 def build_lexicon(
     lang: str,
     extra_terms: list[Term] | None = None,
@@ -87,12 +125,12 @@ def build_lexicon(
     ls = LexiconSet()
     for layer, is_regex in LAYERS.items():
         if is_regex:
-            pats: list[tuple[str, re.Pattern[str]]] = []
+            pats: list[PatternTerm] = []
             for line in _read_entries(layer, lang):
                 if line in disabled:
                     continue
                 try:
-                    pats.append((line, re.compile(line, re.IGNORECASE)))
+                    pats.append(PatternTerm(line, re.compile(line, re.IGNORECASE)))
                 except re.error:
                     continue  # 内置正则坏行不致命
             ls.patterns[layer] = pats
@@ -107,7 +145,7 @@ def build_lexicon(
             # 正则层（templates）：与内置正则同路径
             try:
                 ls.patterns.setdefault(term.layer, []).append(
-                    (term.text, re.compile(term.text, re.IGNORECASE))
+                    PatternTerm(term.text, re.compile(term.text, re.IGNORECASE), term.weight)
                 )
             except re.error:
                 continue
@@ -172,12 +210,12 @@ def _word_boundary_ok(hay: str, start: int, end: int) -> bool:
     return not ((start > 0 and adjacent(hay[start - 1])) or (end < len(hay) and adjacent(hay[end])))
 
 
-def find_patterns(text: str, pats: list[tuple[str, re.Pattern[str]]]) -> list[tuple[int, int, str]]:
+def find_patterns(text: str, pats: list[PatternTerm]) -> list[tuple[int, int, PatternTerm]]:
     """正则层命中（templates 等），按位置排序。"""
-    hits: list[tuple[int, int, str]] = []
-    for pattern_str, pat in pats:
-        for m in pat.finditer(text):
+    hits: list[tuple[int, int, PatternTerm]] = []
+    for term in pats:
+        for m in term.pattern.finditer(text):
             if m.end() > m.start():
-                hits.append((m.start(), m.end(), pattern_str))
+                hits.append((m.start(), m.end(), term))
     hits.sort(key=lambda h: (h[0], h[1]))
     return hits

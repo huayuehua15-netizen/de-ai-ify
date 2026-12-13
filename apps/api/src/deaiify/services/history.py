@@ -39,8 +39,10 @@ async def record(
 ) -> RewriteHistory | None:
     """写一条历史；DB 异常时返回 None（历史失败不打断改写响应）。"""
     settings = get_settings()
+    # TTL 只对「真的落了原文」的行有意义：never 模式的元数据行没有可过期的隐私内容，
+    # 给它写 expires_at 会让 purge_expired 顺手删掉本可长期保留的分数/哈希记录。
     expires_at = None
-    if settings.history_ttl_days:
+    if store_text and settings.history_ttl_days:
         expires_at = datetime.now(UTC) + timedelta(days=settings.history_ttl_days)
     row = RewriteHistory(
         id=hashlib.sha256(

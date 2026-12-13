@@ -15,6 +15,18 @@ _ZH_PAT = re.compile(
     r"智能化|数字化|自动化|标准化|规范化|精细化)"
 )
 
+# 抽象后缀名词：只收「-化/-性/-度/-率/-力」里明确属于公文/报告腔的固定词。
+# 不加自由正则：`[一-鿿]{2}(?:化|性|度|率|力)` 会把「提升效率」「高度重视」整段吞掉。
+_ZH_SUFFIX_PAT = re.compile(
+    r"(?:数字化|智能化|自动化|信息化|标准化|规范化|精细化|系统化|体系化|规模化|"
+    r"个性化|多样化|可视化|平台化|生态化|一体化|常态化|长效化|"
+    r"重要性|必要性|可行性|有效性|系统性|复杂性|多样性|稳定性|持续性|协同性|"
+    r"前瞻性|针对性|规范性|专业性|创新性|兼容性|可持续性|"
+    r"满意度|透明度|精准度|颗粒度|"
+    r"转化率|渗透率|留存率|复购率|"
+    r"竞争力|影响力|执行力|协同力|凝聚力|战斗力)"
+)
+
 # 英文 -tion/-ment/-ness/-ity 等后缀（常见无害词剔除）
 _EN_PAT = re.compile(r"\b[a-zA-Z]{4,}(?:tion|ments|ment|ness|ity|ence|ance)\b")
 _EN_STOP = {
@@ -45,14 +57,20 @@ _SATURATION = 0.25  # 每句 0.25 判高
 def detect(ctx: Context) -> DetectorResult:
     findings = []
     if ctx.lang == "zh":
-        hits = list(_ZH_PAT.finditer(ctx.text))
-        spans = [(m.start(), m.end(), m.group(0)) for m in hits]
+        spans = [(m.start(), m.end(), m.group(0)) for m in _ZH_PAT.finditer(ctx.text)]
+        # 后缀词与上面骨架可能重叠（「进行数字化转型」），只保留未占用的位置
+        taken = [(s, e) for s, e, _ in spans]
+        for m in _ZH_SUFFIX_PAT.finditer(ctx.text):
+            if any(m.start() < e and s < m.end() for s, e in taken):
+                continue
+            spans.append((m.start(), m.end(), m.group(0)))
     else:
         spans = []
         for m in _EN_PAT.finditer(ctx.text):
             if m.group(0).lower() not in _EN_STOP:
                 spans.append((m.start(), m.end(), m.group(0)))
 
+    spans.sort(key=lambda s: s[0])
     ratio = len(spans) / max(ctx.n_sentences, 1)
     score = clamp((ratio - _BASELINE) / (_SATURATION - _BASELINE) * 100)
 

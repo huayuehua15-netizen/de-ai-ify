@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from deaiify.api.errors import ApiError
 from deaiify.db.session import get_session
-from deaiify.engine.lexicon import built_in_count
+from deaiify.engine.lexicon import built_in_count, built_in_groups
 from deaiify.services import lexicons as svc
 
 router = APIRouter()
@@ -123,11 +123,12 @@ async def create_lexicon(
     return _out(lex)
 
 
-@router.get("/lexicons/builtin", summary="内置词库统计与停用清单")
+@router.get("/lexicons/builtin", summary="内置词库统计、停用清单与只读词条")
 async def builtin_info(session: AsyncSession = Depends(get_session)) -> dict:
     return {
         "total": built_in_count(),
         "disabled": await svc.list_disabled(session),
+        "groups": built_in_groups(),
     }
 
 

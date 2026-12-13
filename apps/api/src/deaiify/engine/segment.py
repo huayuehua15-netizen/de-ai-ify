@@ -13,6 +13,20 @@ _WORD_RE = re.compile(r"[A-Za-z][A-Za-z'\-]*|\d+(?:\.\d+)?")
 _TERMINATORS = set("。！？!?；;…\n")
 _CLOSERS = set("”』」）)]〉》’")
 
+# 成对开合符号：在配对未闭合前，内部的句末符不算句子边界（§5.2「引号内不切」）。
+# 例外见 split_sentences：句末符后面紧跟的就是闭合符时，仍按句末收尾。
+_PAIRS = {
+    "“": "”",
+    "‘": "’",
+    "「": "」",
+    "『": "』",
+    "（": "）",
+    "(": ")",
+    "[": "]",
+    "【": "】",
+    "《": "》",
+}
+
 
 @dataclass(frozen=True)
 class Sentence:
@@ -49,26 +63,60 @@ def _push(sentences: list[Sentence], text: str, start: int, end: int) -> None:
         sentences.append(Sentence(seg[left:right], start + left, start + right))
 
 
+def _matched_openers(text: str) -> set[int]:
+    """返回「后面确实有配对闭合符」的开符号下标集合。
+
+    未闭合的开符号（截断的引语、漏写的右括号）不参与配对，否则整篇文本会被吞成一句。
+    """
+    stack: list[tuple[int, str]] = []
+    matched: set[int] = set()
+    for i, ch in enumerate(text):
+        if ch in _PAIRS:
+            stack.append((i, _PAIRS[ch]))
+        elif stack and ch == stack[-1][1]:
+            idx, _ = stack.pop()
+            matched.add(idx)
+    return matched
+
+
 def split_sentences(text: str) -> list[Sentence]:
-    """按句末标点切句；吞并收尾引号与连续标点；跳过纯空白段。"""
+    """按句末标点切句；吞并收尾引号与连续标点；跳过纯空白段。
+
+    括号/引号未闭合时，内部的句末符不切（§5.2「引号、省略号内不切」）；
+    但句末符后面紧跟闭合符（``他说：“走吧。”``）仍按句末收尾——这是中文里最常见的
+    引语收尾写法，切在 ``。”`` 之后。ASCII 双引号 ``"`` 不参与配对（无法可靠判开合）。
+    """
     sentences: list[Sentence] = []
     n = len(text)
     start = 0
     i = 0
+    paired = _matched_openers(text)
+    stack: list[str] = []
     while i < n:
+        ch = text[i]
         if _is_terminator(text, i):
             end = i + 1
+            pending = list(stack)
             while end < n:
-                if text[end] in _CLOSERS:
+                nxt = text[end]
+                if pending and nxt == pending[-1]:
+                    pending.pop()
                     end += 1
-                elif _is_terminator(text, end):
+                elif nxt in _CLOSERS or _is_terminator(text, end):
                     end += 1
                 else:
                     break
-            _push(sentences, text, start, end)
-            start = end
-            i = end
-            continue
+            if not pending:
+                _push(sentences, text, start, end)
+                start = end
+                i = end
+                stack.clear()
+                continue
+        elif ch in _PAIRS:
+            if i in paired:
+                stack.append(_PAIRS[ch])
+        elif stack and ch == stack[-1]:
+            stack.pop()
         i += 1
     _push(sentences, text, start, n)
     return sentences
