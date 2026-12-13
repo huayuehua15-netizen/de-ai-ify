@@ -510,7 +510,7 @@ node node_modules/@playwright/test/cli.js test
 | 历史分页 | `test_privacy_history.py` 3 例 | `history-paging.spec.ts`（首屏 50 行、翻页不重复、删一行不丢后几页、offset 越界返回空） |
 | 批量重试 | `test_api_batch.py` 6 例 | `batch-retry.spec.ts`（`[[FAIL]]` 造失败 → 只重跑失败段；任务详情不会「失败 N 条 + 100%」） |
 
-写 e2e 时踩到的两个坑，都写进用例注释了：
+写 e2e 时踩到的**三个**坑，都写进用例注释了：
 
 1. **`window.confirm` 在 Playwright 里默认被 dismiss**。不接管 `page.on("dialog")` 的话，点「删除历史」等于没点，表现是"行数一直不变"——很像功能 bug，实测等了 15s 才失败。凡是被 `confirm()` gate 住的操作，用例必须先 accept。
 2. **别拿可见文本当去重指纹**。历史表的「时间 + 模型 + 字数」拼起来会撞，`new Set(innerText).size < 行数` 并不代表有重复行。为此给 `<tr>` 加了 `data-id={it.id}`（只服务 e2e，不参与逻辑）。
