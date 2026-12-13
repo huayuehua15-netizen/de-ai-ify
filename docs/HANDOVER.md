@@ -10,9 +10,9 @@
 
 | 项 | 值 |
 |---|---|
-| 分支 | `main`，与 `origin/main` 差 10 个提交（3 个截图/文档 + 本轮 7 个，**未 push**） |
+| 分支 | `main`，领先 `origin/main`（本轮提交未 push；数量见 `git rev-list --count origin/main..HEAD`，此处不写死） |
 | 最新提交 | `git log --oneline origin/main..HEAD` 才是权威，别抄这里 |
-| 工作树 | 本轮改动按「feat → docs → ci → docs」拆成 7 个提交（见 §5），工作树干净 |
+| 工作树 | 本轮改动按「feat → docs → ci → docs」分开提交（见 §6 清单），工作树干净 |
 | 应用版本 | `0.2.0`（`package.json` / `apps/api/pyproject.toml` 一致） |
 | 引擎版本 | `engine_version = 1.0.0`（`apps/api/src/deaiify/engine/version.py`，独立于应用版本） |
 | 规模 | 跟踪文件 196 个；Python 包 6847 行 / 测试 3449 行（56 + 20 个 .py）；Web 端 TS+TSX+CSS 7833 行（51 个文件，含 e2e 8 个 924 行） |
