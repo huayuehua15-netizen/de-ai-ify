@@ -13,7 +13,7 @@
 [![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](https://www.python.org/)
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-black.svg)](https://nextjs.org/)
 
-[快速开始](#快速开始) · [效果示例](#效果示例) · [架构](#架构) · [API 与 CLI](#api-与-cli) · [设计取舍](#设计取舍)
+[快速开始](#快速开始) · [效果示例](#效果示例) · [架构](#架构) · [API 与 CLI](#api-与-cli) · [设计取舍](#设计取舍) · [English](README.en.md)
 
 <img src="docs/assets/workspace.png" alt="de-ai-ify 评分工作台：示例文本 80 分，八维解释与命中位置" width="100%" />
 

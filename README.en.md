@@ -13,7 +13,7 @@ An explainable AI-text scorer and rewriter: score, explain, rewrite, then verify
 [![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)](https://www.python.org/)
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-black.svg)](https://nextjs.org/)
 
-[Quick start](#quick-start) · [Example](#example) · [Architecture](#architecture) · [Design trade-offs](#design-trade-offs)
+[Quick start](#quick-start) · [Example](#example) · [Architecture](#architecture) · [Design trade-offs](#design-trade-offs) · [中文](README.md)
 
 <img src="docs/assets/workspace.png" alt="de-ai-ify scoring workspace: score 80 with eight dimensions and highlighted hits" width="100%" />
 
