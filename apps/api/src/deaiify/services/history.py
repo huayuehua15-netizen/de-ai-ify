@@ -61,9 +61,23 @@ async def record(
     return row
 
 
-async def list_history(session: AsyncSession, limit: int = 50) -> list[RewriteHistory]:
+async def list_history(
+    session: AsyncSession, limit: int = 50, offset: int = 0
+) -> list[RewriteHistory]:
+    """倒序取一页历史。
+
+    **为什么用 offset 而不是游标**：这张表的主键是「哈希 + 风格 + 写入时刻」，
+    没有单调递增的序列，游标分页得先造一个；而历史页只是给人往回翻，
+    几十上百条的量级下 offset 的代价可以忽略。
+
+    已知代价：翻页期间若有新记录写入（或用户删掉中间某条），后一页会错位
+    （漏一条或重复一条）。前端按 id 去重兜住重复，漏掉的那条刷新即回。
+    """
     rows = await session.scalars(
-        select(RewriteHistory).order_by(RewriteHistory.created_at.desc()).limit(limit)
+        select(RewriteHistory)
+        .order_by(RewriteHistory.created_at.desc())
+        .offset(offset)
+        .limit(limit)
     )
     return list(rows)
 

@@ -9,12 +9,15 @@
  *   只有 DEAIIFY_STORE=optin 且当时勾选了保存，才会有原文。
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import Link from "next/link";
 
 import { clearHistory, deleteHistoryItem, fetchHistory } from "@/lib/api";
 import type { HistoryItem } from "@/lib/types";
+
+/** 每页条数。后端单次上限 200，取 50 是「一屏半」的量：够看，又不至于首屏很慢。 */
+const PAGE_SIZE = 50;
 
 function fmtTime(iso: string | null): string {
   if (!iso) return "—";
@@ -45,10 +48,24 @@ export function HistoryPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [cleared, setCleared] = useState<number | null>(null);
+  /** 是否还有下一页。后端只给裸数组（无 total），所以用「上一页装满了」推断。 */
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  /**
+   * 当前已加载条数，作为下一页的 offset。
+   *
+   * 用 ref 而不是读 `items.length`：`loadMore` 在 await 之后需要知道
+   * "发请求那一刻的 offset"，而闭包里的 items 可能是旧的。
+   */
+  const offsetRef = useRef(0);
 
   const reload = useCallback(async () => {
     try {
-      setItems(await fetchHistory(200));
+      const page = await fetchHistory(PAGE_SIZE, 0);
+      setItems(page);
+      offsetRef.current = page.length;
+      setHasMore(page.length === PAGE_SIZE);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -61,6 +78,25 @@ export function HistoryPage() {
     const h = setTimeout(() => void reload(), 0);
     return () => clearTimeout(h);
   }, [reload]);
+
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const next = await fetchHistory(PAGE_SIZE, offsetRef.current);
+      // 按 id 去重：翻页期间若有新记录插入，offset 会错位导致重复返回上一页尾部的行
+      setItems((prev) => {
+        const seen = new Set(prev.map((i) => i.id));
+        return [...prev, ...next.filter((i) => !seen.has(i.id))];
+      });
+      offsetRef.current += next.length;
+      setHasMore(next.length === PAGE_SIZE);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const handleClear = async () => {
     if (!confirm("清空全部改写历史？此操作不可撤销。")) return;
@@ -82,7 +118,10 @@ export function HistoryPage() {
     try {
       const res = await deleteHistoryItem(id);
       setCleared(res.deleted);
-      await reload();
+      // 就地摘掉这一行：整页重拉会把用户已经翻到的后几页一起丢掉，
+      // 而删一行并不改变其余行的相对顺序。
+      setItems((prev) => prev.filter((i) => i.id !== id));
+      offsetRef.current = Math.max(0, offsetRef.current - 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -112,9 +151,12 @@ export function HistoryPage() {
             type="button"
             disabled={busy || items.length === 0}
             onClick={() => void handleClear()}
+            // 这个按钮清的是整张表，不只是已加载的那几页；翻过页时必须说明，
+            // 否则用户会以为"点了它只删屏幕上这些"。
+            title={hasMore ? "清空全部历史（包含尚未加载的更早记录）" : "清空全部历史"}
             className="btn btn-danger"
           >
-            一键清除
+            {hasMore ? "一键清除全部" : "一键清除"}
           </button>
         </div>
       </header>
@@ -163,7 +205,9 @@ export function HistoryPage() {
             </thead>
             <tbody>
               {items.map((it) => (
-                <tr key={it.id}>
+                // data-id 只服务于 e2e：分页去重是"按 id"做的，而 id 不在可见文本里，
+                // 从 DOM 上核对「一行都没重复」需要它（不参与任何逻辑）
+                <tr key={it.id} data-id={it.id}>
                   <td className="num whitespace-nowrap text-[11.5px] text-ink-faint">
                     {fmtTime(it.created_at)}
                   </td>
@@ -204,8 +248,29 @@ export function HistoryPage() {
         </div>
       )}
 
+      {/* 分页：后端不返回 total，只能"装满了就还有下一页"地往后翻 */}
+      {hasMore && !loading && (
+        <div className="flex justify-center pt-1">
+          <button
+            type="button"
+            onClick={() => void loadMore()}
+            disabled={loadingMore || busy}
+            className="border border-rule-strong px-4 py-1.5 text-[11.5px] text-ink-soft hover:border-ink-soft hover:text-ink disabled:opacity-40"
+          >
+            {loadingMore ? "加载中…" : `加载更多（已显示 ${items.length} 条）`}
+          </button>
+        </div>
+      )}
+
       <p className="text-[11px] text-ink-faint">
-        共 {items.length} 条记录。文本哈希用于去重统计，无法还原原文。
+        {hasMore ? (
+          <>
+            已加载最近 {items.length} 条记录，还有更早的记录未显示。
+          </>
+        ) : (
+          <>共 {items.length} 条记录。</>
+        )}{" "}
+        文本哈希用于去重统计，无法还原原文。
       </p>
     </div>
   );

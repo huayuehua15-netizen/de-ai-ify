@@ -54,18 +54,22 @@ class ScriptedUpstream:
     为什么不用「第 N 次调用失败」：`BaseProvider.complete` 带重试装饰器
     （`stop_after_attempt(3)`，docs §6.4），单次失败会被自动重试掉，测不出
     部分失败。只有让上游对该条目持续失败，才能稳定覆盖该路径。
+
+    `armed` 用来在测试中途「修好上游」：重试功能要验证的是「失败条目重跑后
+    能成功」，而同一个 FAIL_MARK 会一直失败，需要开关让它有机会转好。
     """
 
     def __init__(self, content: str) -> None:
         self.content = content
         self.calls = 0
         self.failed_calls = 0
+        self.armed = True
 
     def handler(self, request: httpx2.Request) -> httpx2.Response:
         self.calls += 1
         body = jsonlib.loads(request.content.decode("utf-8"))
         blob = jsonlib.dumps(body.get("messages", []), ensure_ascii=False)
-        if FAIL_MARK in blob:
+        if self.armed and FAIL_MARK in blob:
             self.failed_calls += 1
             return httpx2.Response(500, json={"error": {"message": "boom", "type": "mock"}})
         return httpx2.Response(200, json=_completion(self.content))
@@ -112,9 +116,13 @@ def batch_client(db_client, monkeypatch):
 
     batch_svc._RESULTS.clear()
     batch_svc._RESULT_ORDER.clear()
+    batch_svc._REQS.clear()
+    batch_svc._RUNNING.clear()
     yield make
     batch_svc._RESULTS.clear()
     batch_svc._RESULT_ORDER.clear()
+    batch_svc._REQS.clear()
+    batch_svc._RUNNING.clear()
     monkeypatch.delenv("DEAIIFY_OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("DEAIIFY_REWRITE_TIMEOUT_S", raising=False)
     get_settings.cache_clear()
@@ -376,3 +384,109 @@ def test_batch_uses_custom_lexicon(batch_client) -> None:
 
     assert plain["items"][0]["score_before"] is not None
     assert with_lex["items"][0]["score_before"] > plain["items"][0]["score_before"]
+
+
+# ── 重试失败条目（M4 缺口 5） ─────────────────────────────────────────────
+
+
+def test_retry_reruns_only_failed_items(batch_client) -> None:
+    """重试只重跑失败条目：成功的条目原样保留，不会重付模型费用。
+
+    这也是 `test_retry` 系列里最关键的一条——重试若变成"整批重跑"，
+    用户在一批 50 条挂 3 条时就要多付 47 次调用。
+    """
+    client, upstream = batch_client(GOOD_REWRITE)
+    job_id = client.post("/api/v1/batch", json=_payload(3, fail_at={1})).json()["job_id"]
+    first = _wait_done(client, job_id)
+    assert first["failed"] == 1
+    first_texts = [it["text"] for it in first["items"]]
+    calls_before = upstream.calls
+
+    # 修好上游，再重试：失败的那条这次应该能过
+    upstream.armed = False
+    resp = client.post(f"/api/v1/batch/{job_id}/retry")
+    assert resp.status_code == 200, resp.text
+    final = _wait_done(client, job_id)
+
+    assert final["status"] == "done"
+    assert final["done"] == 3
+    assert final["failed"] == 0
+    assert all(it["status"] == "ok" for it in final["items"])
+    # 只对失败的第 2 条发起调用（成功项没有被重跑）
+    assert upstream.calls - calls_before == 1
+    # 第 1、3 条的正文与首轮一致（没被覆盖成别的）
+    assert final["items"][0]["text"] == first_texts[0]
+    assert final["items"][2]["text"] == first_texts[2]
+    assert final["items"][1]["text"] == GOOD_REWRITE
+
+
+def test_retry_keeps_successful_scores(batch_client) -> None:
+    """重试不得改动成功条目的分数与重试次数（那些是首轮的真实记录）。"""
+    client, upstream = batch_client(GOOD_REWRITE)
+    job_id = client.post("/api/v1/batch", json=_payload(2, fail_at={0})).json()["job_id"]
+    first = _wait_done(client, job_id)
+    ok_before = first["items"][1]
+
+    upstream.armed = False
+    client.post(f"/api/v1/batch/{job_id}/retry")
+    final = _wait_done(client, job_id)
+    ok_after = final["items"][1]
+
+    assert ok_after["status"] == "ok"
+    for field in ("score_before", "score_after", "delta", "attempts"):
+        assert ok_after[field] == ok_before[field], field
+    # 失败那条复位后重新计次，至少跑过一次
+    assert final["items"][0]["attempts"] >= 1
+    assert final["items"][0]["error"] is None
+
+
+def test_retry_clears_stale_job_error(batch_client) -> None:
+    """全部失败时 job.error 有整批级原因；重试成功后必须抹掉，不能挂着旧原因。"""
+    client, upstream = batch_client(GOOD_REWRITE)
+    job_id = client.post("/api/v1/batch", json=_payload(2, fail_at={0, 1})).json()["job_id"]
+    first = _wait_done(client, job_id)
+    assert first["status"] == "failed"
+    assert first["error"]
+
+    upstream.armed = False
+    client.post(f"/api/v1/batch/{job_id}/retry")
+    final = _wait_done(client, job_id)
+
+    assert final["status"] == "done"
+    assert final["error"] is None, "重试成功后不该再挂着上一轮的失败原因"
+
+
+def test_retry_without_failures_is_409(batch_client) -> None:
+    """没有失败条目就没得重试：409 + 明确 code，而不是静默 200。"""
+    client, _ = batch_client(GOOD_REWRITE)
+    job_id = client.post("/api/v1/batch", json=_payload(2)).json()["job_id"]
+    _wait_done(client, job_id)
+
+    resp = client.post(f"/api/v1/batch/{job_id}/retry")
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["error"]["code"] == "nothing_to_retry"
+
+
+def test_retry_unknown_job_404(batch_client) -> None:
+    client, _ = batch_client(GOOD_REWRITE)
+    resp = client.post("/api/v1/batch/deadbeef/retry")
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "not_found"
+
+
+def test_retry_after_eviction_is_409(batch_client) -> None:
+    """原文被裁掉（服务重启的等价情形）时，只能整批重建，不能只重跑失败项。
+
+    直接清 `_REQS` 模拟重启：`_RESULTS` 是重新灌进去的 DB 摘要，
+    与真实启动路径一致（`get_job` 会从 results_json 还原逐条状态）。
+    """
+    client, _ = batch_client(GOOD_REWRITE)
+    job_id = client.post("/api/v1/batch", json=_payload(2, fail_at={0})).json()["job_id"]
+    _wait_done(client, job_id)
+
+    batch_svc._REQS.clear()
+    resp = client.post(f"/api/v1/batch/{job_id}/retry")
+    assert resp.status_code == 409, resp.text
+    body = resp.json()["error"]
+    assert body["code"] == "batch_not_retryable"
+    assert "重新创建" in body["message"]

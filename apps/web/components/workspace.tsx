@@ -25,6 +25,8 @@ import {
   fetchStyles,
 } from "@/lib/api";
 import { openRewriteStream } from "@/lib/sse";
+import { copyText } from "@/lib/clipboard";
+import { clearDraft, describeSavedAt, loadDraft, saveDraft } from "@/lib/draft-store";
 import { latencyHint } from "@/lib/model-hint";
 import { MAX_LEXICONS, MAX_STYLES, atCapBlocking, toggleCapped } from "@/lib/selection";
 import type {
@@ -79,6 +81,8 @@ export function Workspace() {
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const analyzeAbort = useRef<AbortController | null>(null);
+  /** 从 localStorage 恢复的草稿信息（非空时顶栏下方给一条可清除的提示） */
+  const [restored, setRestored] = useState<{ at: string } | null>(null);
   /** 字数上限：初值用兜底常量，拿到 /health 后替换为服务端真实配置 */
   const [maxChars, setMaxChars] = useState<number>(FALLBACK_MAX_CHARS);
   /** 隐私模式（never | optin）：只有 optin 才显示「保存这次原文」勾选（docs §8.2） */
@@ -108,12 +112,19 @@ export function Workspace() {
   const [streaming, setStreaming] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const streamAbort = useRef<AbortController | null>(null);
+  /** 正在重新评分的风格 id（同一时刻只允许一个，避免连点打爆 /analyze 限流） */
+  const [rescoring, setRescoring] = useState<string | null>(null);
+  /** 同上的重入闸：state 更新是异步的，连点会同时进两次 */
+  const rescoringRef = useRef<string | null>(null);
 
   /* —— Diff 与撤销 —— */
   const [diffOpen, setDiffOpen] = useState(false);
   const [diffBase, setDiffBase] = useState<{ from: string; to: string } | null>(null);
   const [undoStack, setUndoStack] = useState<string | null>(null);
   const [adoptedFrom, setAdoptedFrom] = useState<string | null>(null);
+  /** 复制结果的轻提示（既不是错误也不是采纳状态，单独一条，几秒后自散） */
+  const [copyNotice, setCopyNotice] = useState<string | null>(null);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   /* —— 目录加载：风格与模型分成两个独立请求 ——
      /models 含上游可达性探测（可能秒级），不能让它拖死秒回的 /styles，
@@ -157,18 +168,28 @@ export function Workspace() {
     };
   }, []);
 
-  /* 词库列表：失败静默（词库是增强项，不该挡住评分与改写） */
+  /* 词库列表：失败静默（词库是增强项，不该挡住评分与改写）。
+     「静默」不等于「一次就放弃」：这个请求只在挂载时发一次，一次瞬断（代理
+     重启、限流、SSE 占满连接）就会让整个词库组永久消失，用户只能靠手动刷新
+     才发现，表现上很像「我建的词库丢了」。所以失败后隔 1.2s 补一次，两次都
+     失败才真的按「没有词库」处理。 */
   useEffect(() => {
     let cancelled = false;
-    fetchLexicons()
-      .then((list) => {
-        if (!cancelled) setLexicons(list);
-      })
-      .catch(() => {
-        // 忽略：拿不到就只剩内置词库
-      });
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    const load = (attempt: number) => {
+      fetchLexicons()
+        .then((list) => {
+          if (!cancelled) setLexicons(list);
+        })
+        .catch(() => {
+          if (cancelled || attempt > 0) return;
+          retry = setTimeout(() => load(attempt + 1), 1200);
+        });
+    };
+    load(0);
     return () => {
       cancelled = true;
+      if (retry) clearTimeout(retry);
     };
   }, []);
 
@@ -190,6 +211,31 @@ export function Workspace() {
       cancelled = true;
     };
   }, []);
+
+  /* —— 草稿恢复：只在首次挂载读一次 ——
+     localStorage 只有浏览器里才有，所以必须等挂载后再读（不能进 useState 初值，
+     否则 SSR 首帧是空串、客户端首帧是草稿 → hydration 不一致）。
+     读到之后仍**不直接 setState**（react-hooks/set-state-in-effect：effect 里同步
+     setState 会触发级联渲染），而是排一个 0ms 定时器，在回调里写——
+     与上面防抖评分 effect 的写法一致。 */
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const draft = loadDraft();
+      if (!draft) return;
+      setText(draft.text);
+      setRestored({ at: draft.savedAt });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  /* —— 草稿写入：节流 800ms ——
+     逐字符写 localStorage 是同步 IO，长文上会拖慢输入。清空/过短时
+     `saveDraft` 自己会删键，这里不用特判。 */
+  useEffect(() => {
+    if (!text.trim()) return;
+    const timer = setTimeout(() => saveDraft(text), 800);
+    return () => clearTimeout(timer);
+  }, [text]);
 
   const enabledConfigs = providerConfigs.filter((c) => c.enabled);
   const anyModelAvailable = enabledConfigs.length > 0;
@@ -409,11 +455,108 @@ export function Workspace() {
     setAdoptedFrom(null);
   }, [undoStack]);
 
+  /**
+   * 复制一段文本并弹轻提示。
+   *
+   * 为什么不复用 `adoptedFrom` 那条「已采纳」：复制不代表采纳，折叠成同一个
+   * 状态位会让「已采纳」在复制后消失或反过来。所以单独一条 notice，
+   * 用定时器自散（不叠 error 位，也不占采纳行）。
+   */
+  const flashCopy = useCallback((message: string) => {
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+    setCopyNotice(message);
+    copyTimer.current = setTimeout(() => setCopyNotice(null), 2600);
+  }, []);
+
+  /* 定时器随组件卸载清掉，避免在已卸载组件上 setState */
+  useEffect(() => {
+    return () => {
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+    };
+  }, []);
+
+  const handleCopy = useCallback(
+    async (value: string, label: string) => {
+      if (!value.trim()) return;
+      const ok = await copyText(value);
+      flashCopy(
+        ok
+          ? `已复制${label}（${value.length.toLocaleString()} 字）`
+          : "复制被浏览器拦下了（非 HTTPS 页面常见），请手动框选或导出",
+      );
+    },
+    [flashCopy],
+  );
+
+  /** 清空编辑区：正文、评分、草稿三样一起清（草稿是本地副本，留着就成了幽灵数据） */
+  const handleClearText = useCallback(() => {
+    analyzeAbort.current?.abort();
+    setText("");
+    resetAnalysis();
+    setUndoStack(null);
+    setAdoptedFrom(null);
+    setDiffBase(null);
+    setDiffOpen(false);
+    setRestored(null);
+    clearDraft();
+  }, [resetAnalysis]);
+
+  /** 只丢掉「已恢复」这条提示，正文继续保留（用户说：我知道它是旧的，别念了） */
+  const dismissRestored = useCallback(() => {
+    setRestored(null);
+  }, []);
+
   const activeVersion = versions.find((v) => v.style === activeStyle) ?? versions[0] ?? null;
   const styleName = (id: string) => styles.find((s) => s.id === id)?.name ?? id;
   const styleLabels = Object.fromEntries(styles.map((s) => [s.id, s.name]));
   const diffVersion =
     diffBase && activeVersion && activeVersion.text && activeVersion.style ? activeVersion : null;
+
+  /**
+   * 重新评分（README「多版本 Tabs 可采纳、撤销、重新评分」的第三项）。
+   *
+   * 与改写链路里的 `score` 帧不同：那一帧是服务端在闸门那一刻、用**当次请求的词库**
+   * 算出来的，之后用户在页面上改了词库它也不会变。这里显式重跑一次 `POST /analyze`：
+   *   - 纯本地，不产生任何模型调用；
+   *   - 用**当前**词库组合，所以选了新词库后分数会真的动；
+   *   - 只刷新 scoreAfter / delta，正文、gate 结论、attempts 都不动（那三样是改写时的事实，
+   *     重评分不该改写历史）。
+   * 原文基线（before）优先用本次改写当时的快照：它才是这段正文的对照物。
+   */
+  const handleRescore = useCallback(
+    async (v: RewriteVersion) => {
+      if (rescoringRef.current !== null) return;
+      if (!v.text.trim()) return;
+      rescoringRef.current = v.style;
+      setRescoring(v.style);
+      try {
+        const res = await analyze(v.text, { lexiconIds: selectedLexicons });
+        setVersions((prev) =>
+          prev.map((x) => {
+            if (x.style !== v.style) return x;
+            const before = x.scoreBefore;
+            const after = res.score;
+            // before 缺失（闸门没跑到 score 帧）时保留原 delta，别凭空造一个
+            return {
+              ...x,
+              scoreAfter: after,
+              delta: before === null ? x.delta : after - before,
+            };
+          }),
+        );
+        const label = styles.find((s) => s.id === v.style)?.name ?? v.style;
+        flashCopy(`「${label}」重新评分：AI 味 ${res.score}（${res.band_label}）`);
+      } catch (err: unknown) {
+        setStreamError(
+          err instanceof ApiError ? `重新评分失败：${err.message}` : "重新评分失败（API 未响应）",
+        );
+      } finally {
+        rescoringRef.current = null;
+        setRescoring(null);
+      }
+    },
+    [flashCopy, selectedLexicons, styles],
+  );
 
   const toggleStyle = (id: string) => {
     // 上限 6 与 RewriteRequest.styles 的 max_length 对齐：不设限的话
@@ -601,6 +744,31 @@ export function Workspace() {
         </div>
       )}
 
+      {/* 草稿恢复提示：只在从 localStorage 恢复出正文时出现，可一键丢弃 */}
+      {restored && text.trim().length > 0 && (
+        <div className="border-b border-rule bg-paper-sunk">
+          <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-3 gap-y-1 px-5 py-1.5 text-[11.5px] text-ink-soft">
+            <span>
+              已恢复上次未完成的草稿（{describeSavedAt(restored.at)}，只存在这台设备的浏览器里）
+            </span>
+            <button
+              type="button"
+              onClick={dismissRestored}
+              className="border-b border-dotted border-ink-faint text-ink-faint hover:border-ink hover:text-ink"
+            >
+              知道了
+            </button>
+            <button
+              type="button"
+              onClick={handleClearText}
+              className="border-b border-dotted border-ink-faint text-ink-faint hover:border-ink hover:text-ink"
+            >
+              丢掉草稿
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 主区：编辑器 + 评分面板 */}
       <main className="mx-auto grid w-full max-w-[1400px] flex-1 grid-cols-1 gap-5 px-5 py-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex h-[calc(100dvh-17rem)] min-h-[420px] flex-col gap-2">
@@ -640,6 +808,26 @@ export function Workspace() {
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
             <CharLimit current={text.length} max={maxChars} />
+            {text.trim().length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleCopy(text, "编辑区全文")}
+                  title="复制编辑区当前内容（采纳改写后再点，拿到的就是改写稿）"
+                  className="border-b border-dotted border-ink-faint text-ink-soft hover:border-ink hover:text-ink"
+                >
+                  复制全文
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClearText}
+                  title="清空正文与本地草稿（评分结果一并复位）"
+                  className="border-b border-dotted border-ink-faint text-ink-faint hover:border-ink hover:text-ink"
+                >
+                  清空
+                </button>
+              </>
+            )}
             {analyzing && (
               <span className="flex items-center gap-1.5 text-sky">
                 <span className="breathe h-1 w-1 rounded-full bg-sky" />
@@ -669,6 +857,8 @@ export function Workspace() {
                 activeStyle={activeStyle}
                 onSelect={setActiveStyle}
                 onAdopt={handleAdopt}
+                onRescore={(v) => void handleRescore(v)}
+                rescoring={rescoring}
                 labels={styleLabels}
               />
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -677,6 +867,17 @@ export function Workspace() {
                     闸门：{activeVersion.gateReason}
                     {activeVersion.attempts > 1 && "（已自动重试 1 次）"}
                   </p>
+                )}
+                {activeVersion?.text && !activeVersion.streaming && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopy(activeVersion.text, `「${styleName(activeVersion.style)}」改写稿`)
+                    }
+                    className="border-b border-dotted border-ink-faint text-[11px] text-ink-soft hover:border-ink hover:text-ink"
+                  >
+                    复制这一版
+                  </button>
                 )}
                 {diffVersion && (
                   <button
@@ -712,6 +913,16 @@ export function Workspace() {
           </div>
         </aside>
       </main>
+
+      {/* 复制轻提示：绿色 role="status"，不占错误位也不挡采纳行 */}
+      {copyNotice && (
+        <div
+          role="status"
+          className="pointer-events-none fixed bottom-5 left-1/2 z-30 -translate-x-1/2 border border-moss/45 bg-paper-raised px-3 py-1.5 text-[11.5px] text-moss shadow-sm"
+        >
+          {copyNotice}
+        </div>
+      )}
     </div>
   );
 }

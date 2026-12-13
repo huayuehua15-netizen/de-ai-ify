@@ -40,6 +40,15 @@ MAX_JOBS = _MAX_JOBS  # 对外可读名（health 用）
 _RESULTS: dict[str, list[dict[str, Any]]] = {}
 _RESULT_ORDER: list[str] = []
 
+# 进程内请求上下文：job_id → (原始请求, 风格快照)。
+# 「重试失败项」必须能拿到那几条的原文，而原文按隐私约定不落库，所以只能留在
+# 内存里——与 _RESULTS 同生共死（一起裁剪、一起随进程消失）。重启后旧任务
+# 因此不可重试，接口返回 409 batch_not_retryable 而不是假装能跑。
+_REQS: dict[str, tuple[BatchRequest, Style]] = {}
+
+# 正在跑的 job_id：重试接口靠它挡并发重试（DB 状态在 await 间隙里不可靠）。
+_RUNNING: set[str] = set()
+
 # 后台任务强引用：asyncio 不持有强引用时任务可能被 GC 掉
 _TASKS: set[asyncio.Task[None]] = set()
 
@@ -58,13 +67,18 @@ def _text_meta(item: BatchItemIn) -> dict[str, Any]:
 
 
 def _remember(job_id: str, items: list[dict[str, Any]]) -> None:
-    """写入进程内正文缓存，并按创建顺序裁剪到 _MAX_JOBS。"""
+    """写入进程内正文缓存，并按创建顺序裁剪到 _MAX_JOBS。
+
+    裁剪必须同时丢掉 `_REQS[job_id]`：两者是一份数据的两种视角，
+    只裁一边会让被裁掉的原文永远留在内存里，隐私承诺与内存上限都破了。
+    """
     _RESULTS[job_id] = items
     if job_id not in _RESULT_ORDER:
         _RESULT_ORDER.append(job_id)
     while len(_RESULT_ORDER) > _MAX_JOBS:
         dropped = _RESULT_ORDER.pop(0)
         _RESULTS.pop(dropped, None)
+        _REQS.pop(dropped, None)
 
 
 async def _save_results(job_id: str) -> None:
@@ -89,7 +103,9 @@ async def _save_results(job_id: str) -> None:
         await session.commit()
 
 
-async def _set_status(job_id: str, status: str, *, error: str | None = None) -> None:
+async def _set_status(
+    job_id: str, status: str, *, error: str | None = None, clear_error: bool = False
+) -> None:
     async with get_session_factory()() as session:
         job = await session.get(BatchJob, job_id)
         if job is None:
@@ -97,6 +113,10 @@ async def _set_status(job_id: str, status: str, *, error: str | None = None) -> 
         job.status = status
         if error is not None:
             job.error = error
+        elif clear_error:
+            # 重试时要抹掉上次的整批级原因（如「全部 N 条均失败」），
+            # 否则任务明明在跑，前端还挂着一条已经过期的失败理由。
+            job.error = None
         await session.commit()
 
 
@@ -181,6 +201,8 @@ async def create_job(session: AsyncSession, req: BatchRequest, style: Style) -> 
             for idx, item in enumerate(req.items)
         ],
     )
+    # 原文留内存供「重试失败项」使用；与 _RESULTS 一起被裁剪、一起随进程消失
+    _REQS[job_id] = (req, style)
 
     task = asyncio.create_task(_run_job(job_id, req, style))
     _TASKS.add(task)
@@ -188,11 +210,23 @@ async def create_job(session: AsyncSession, req: BatchRequest, style: Style) -> 
     return job
 
 
-async def _run_job(job_id: str, req: BatchRequest, style: Style) -> None:
-    """后台执行：并发受限地跑完所有条目，逐条落状态，单条失败不中断。"""
+async def _run_job(
+    job_id: str,
+    req: BatchRequest,
+    style: Style,
+    targets: list[int] | None = None,
+) -> None:
+    """后台执行：并发受限地跑完指定条目，逐条落状态，单条失败不中断。
+
+    `targets` 是要跑的条目下标；None 表示全批（正常建任务）。
+    重试走同一条路径，只是把下标换成上次失败的那几条——这样进度统计、
+    落库、历史记录、闸门行为全部与首次执行一致，不会出现两套语义。
+    """
     settings = get_settings()
     rows = _RESULTS.get(job_id, [])
-    await _set_status(job_id, "running")
+    order = list(range(len(rows))) if targets is None else targets
+    _RUNNING.add(job_id)
+    await _set_status(job_id, "running", clear_error=targets is not None)
 
     try:
         async with get_session_factory()() as session:
@@ -216,12 +250,13 @@ async def _run_job(job_id: str, req: BatchRequest, style: Style) -> None:
             if isinstance(exc, ProviderError)
             else f"{type(exc).__name__}: {exc}"
         )
-        for row in rows:
-            if row["status"] == "pending":
-                row["status"] = "failed"
-                row["error"] = message
+        for idx in order:
+            if rows[idx]["status"] in ("pending", "running"):
+                rows[idx]["status"] = "failed"
+                rows[idx]["error"] = message
         await _save_results(job_id)
         await _set_status(job_id, "failed", error=message)
+        _RUNNING.discard(job_id)
         return
 
     sem = asyncio.Semaphore(max(1, settings.batch_concurrency))
@@ -229,7 +264,8 @@ async def _run_job(job_id: str, req: BatchRequest, style: Style) -> None:
     # 回填真实模型名（用户看到的是"这次到底用的哪个模型"）
     await _set_model(job_id, model)
 
-    async def _one(idx: int, item: BatchItemIn) -> None:
+    async def _one(idx: int) -> None:
+        item = req.items[idx]
         row = rows[idx]
         async with sem:
             row["status"] = "running"
@@ -274,7 +310,10 @@ async def _run_job(job_id: str, req: BatchRequest, style: Style) -> None:
                 # 每条出结果就落库：刷新页面立刻看到真实进度
                 await _save_results(job_id)
 
-    await asyncio.gather(*(_one(i, item) for i, item in enumerate(req.items)))
+    try:
+        await asyncio.gather(*(_one(i) for i in order))
+    finally:
+        _RUNNING.discard(job_id)
 
     failed = sum(1 for r in rows if r["status"] == "failed")
     await _save_results(job_id)
@@ -312,6 +351,51 @@ async def _record_history(
             )
     except Exception:  # noqa: BLE001 - 历史是非关键路径
         pass
+
+
+class RetryNotPossible(Exception):
+    """重试前置条件不满足。`code` 直接给到路由层转成错误码。
+
+    分三种情况，都是**用户看得懂、且不是我们的 bug**：
+    - 任务还在跑 → busy：不让两个协程同时改同一份 _RESULTS；
+    - 原文已不在内存（进程重启/被裁掉）→ unavailable：没有原文就没法重跑；
+    - 一条失败的都没有 → nothing：按钮本该是禁用态，直连 API 才撞到。
+    """
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def start_retry(job_id: str) -> list[int]:
+    """把该 job 里失败的条目重新排进后台执行，返回被重试的下标。
+
+    同步函数（只做内存判断 + create_task）：检查与登记之间不能有 await，
+    否则同一瞬间的两个重试请求可能都通过 `_RUNNING` 检查。
+    """
+    if job_id in _RUNNING:
+        raise RetryNotPossible("batch_busy", "该任务仍在运行，请等它结束后再重试")
+    ctx = _REQS.get(job_id)
+    rows = _RESULTS.get(job_id)
+    if ctx is None or rows is None:
+        raise RetryNotPossible(
+            "batch_not_retryable",
+            "该任务的原文已不在内存（服务重启或任务已被更早的任务挤出缓存），"
+            "无法只重跑失败项；请重新创建批量任务",
+        )
+    targets = [i for i, r in enumerate(rows) if r["status"] == "failed"]
+    if not targets:
+        raise RetryNotPossible("nothing_to_retry", "该任务没有失败的条目")
+    # 就地复位成 pending：前端下一次轮询看到的就是「这几条重新排队了」
+    for i in targets:
+        rows[i].update(status="pending", text=None, error=None, attempts=0)
+    req, style = ctx
+    _RUNNING.add(job_id)  # 先占位，_run_job 内部会再 add 一次（幂等）
+    task = asyncio.create_task(_run_job(job_id, req, style, targets))
+    _TASKS.add(task)
+    task.add_done_callback(_TASKS.discard)
+    return targets
 
 
 async def get_job(

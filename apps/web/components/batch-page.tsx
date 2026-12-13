@@ -25,9 +25,11 @@ import {
   fetchLexicons,
   fetchProviderConfigs,
   fetchStyles,
+  retryBatch,
 } from "@/lib/api";
 import { buildBundle, bundleFileName, exportableItems, safeFileName } from "@/lib/batch-export";
 import { makeDraft, splitDrafts, type DraftItem } from "@/lib/batch-split";
+import { copyText, downloadText } from "@/lib/clipboard";
 import { oversizedIndexes, oversizeWarning } from "@/lib/draft-limits";
 import { latencyHint } from "@/lib/model-hint";
 import { MAX_LEXICONS, atCapBlocking, toggleCapped } from "@/lib/selection";
@@ -38,54 +40,6 @@ const POLL_MS = 900;
 
 function pct(n: number): string {
   return `${Math.round(n * 100)}%`;
-}
-
-/**
- * 复制到剪贴板。
- *
- * 优先 `navigator.clipboard`，但它在**非安全上下文**（明文 http 且非 localhost）
- * 下是 undefined——自建部署常是 `http://192.168.x.x:3000`，直接用会静默失败。
- * 所以补一条 `execCommand("copy")` 的兜底路径；两条都失败时返回 false，
- * 由调用方提示「改用导出文件」。
- */
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // 权限被拒也走兜底
-  }
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.top = "-1000px";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(area);
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
-/** 触发一次浏览器下载（Blob + 临时 `<a>`，用完延后回收 URL）。 */
-function downloadText(filename: string, text: string): void {
-  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  // 立刻 revoke 会让部分浏览器取消下载，延后一拍
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 const STATUS_LABEL: Record<BatchItemOut["status"], string> = {
@@ -331,6 +285,11 @@ export function BatchPage() {
           onReset={reset}
           onNotice={setNotice}
           styleLabel={styleLabel}
+          onJobUpdated={(next) => {
+            setJob(next);
+            setNotice(null);
+          }}
+          onError={setError}
         />
       ) : (
         <>
@@ -537,9 +496,23 @@ interface JobPanelProps {
   onNotice: (message: string | null) => void;
   /** style id → 展示名（自定义风格 id 是 32 位 hex） */
   styleLabel: (id: string) => string;
+  /** 重试接口返回的最新任务快照，交给上层覆盖 job（轮询会接着跑） */
+  onJobUpdated: (job: BatchJobOut) => void;
+  /** 重试失败的原因（409 等），交给上层显示在 error 位 */
+  onError: (message: string | null) => void;
 }
 
-function JobPanel({ job, running, expanded, onToggle, onReset, onNotice, styleLabel }: JobPanelProps) {
+function JobPanel({
+  job,
+  running,
+  expanded,
+  onToggle,
+  onReset,
+  onNotice,
+  styleLabel,
+  onJobUpdated,
+  onError,
+}: JobPanelProps) {
   const statusText: Record<BatchJobOut["status"], string> = {
     queued: "排队中",
     running: "处理中",
@@ -551,6 +524,26 @@ function JobPanel({ job, running, expanded, onToggle, onReset, onNotice, styleLa
 
   /** 能导出的条目数（服务重启后正文没了，这里会少） */
   const ready = exportableItems(job).length;
+
+  /** 失败条数：重试按钮只在这些条目上才有意义 */
+  const failedCount = job.items.filter((it) => it.status === "failed").length;
+  const [retrying, setRetrying] = useState(false);
+
+  const handleRetry = useCallback(async () => {
+    setRetrying(true);
+    onError(null);
+    try {
+      const next = await retryBatch(job.job_id);
+      onJobUpdated(next);
+      onNotice(`已重新提交 ${failedCount} 段失败条目，只重跑这些，成功的保持原样。`);
+    } catch (err) {
+      // 409 的三种情况（还在跑 / 原文已过期 / 没有失败项）文案由后端给，
+      // 原样透出比前端再猜一遍更准
+      onError(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setRetrying(false);
+    }
+  }, [job.job_id, failedCount, onJobUpdated, onNotice, onError]);
 
   const handleCopyAll = useCallback(async () => {
     const ok = await copyText(buildBundle(job));
@@ -628,6 +621,23 @@ function JobPanel({ job, running, expanded, onToggle, onReset, onNotice, styleLa
         )}
 
         {job.error && <p className="alert alert-rose mt-2">{job.error}</p>}
+
+        {/* 重试：一批 50 条挂了 3 条，重建整批等于为 3 条失败重付 47 次模型费用 */}
+        {!running && failedCount > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-rule pt-3">
+            <button
+              type="button"
+              onClick={() => void handleRetry()}
+              disabled={retrying}
+              className="btn btn-line"
+            >
+              {retrying ? "提交中…" : `重试失败的 ${failedCount} 段`}
+            </button>
+            <span className="text-[10.5px] leading-snug text-ink-faint">
+              只重跑失败的那几条，成功的结果不动；原文需仍在服务进程内存里（重启或更早的任务可能已挤出）
+            </span>
+          </div>
+        )}
       </div>
 
       {/* 逐条结果 */}

@@ -276,8 +276,16 @@ export function setBuiltinDisabled(
 
 /* —— 改写历史（M4）—— */
 
-export function fetchHistory(limit = 50): Promise<HistoryItem[]> {
-  return request<HistoryItem[]>(`/api/v1/history?limit=${limit}`);
+/**
+ * 倒序取一页历史。
+ *
+ * `offset` 是「跳过最近多少条」——历史表没有单调序列，翻页用 offset 最省事
+ * （详见 services/history.py 的注释）。后端返回的是裸数组，**没有 total**，
+ * 所以调用方用「这一页是否装满 limit」判断还有没有下一页。
+ */
+export function fetchHistory(limit = 50, offset = 0): Promise<HistoryItem[]> {
+  const qs = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  return request<HistoryItem[]>(`/api/v1/history?${qs.toString()}`);
 }
 
 export function clearHistory(): Promise<ClearResult> {
@@ -307,4 +315,15 @@ export function createBatch(body: {
 
 export function fetchBatchJob(jobId: string, signal?: AbortSignal): Promise<BatchJobOut> {
   return request<BatchJobOut>(`/api/v1/batch/${jobId}`, { cache: "no-store", signal });
+}
+
+/**
+ * 只重跑该任务里失败的条目（`POST /batch/{id}/retry`）。
+ *
+ * 成功的条目原样保留。前置条件不满足时后端返回 409，code 为
+ * `batch_busy`（还在跑）/ `batch_not_retryable`（原文已被挤出内存）/
+ * `nothing_to_retry`（没有失败项）。
+ */
+export function retryBatch(jobId: string): Promise<BatchJobOut> {
+  return request<BatchJobOut>(`/api/v1/batch/${jobId}/retry`, { method: "POST" });
 }

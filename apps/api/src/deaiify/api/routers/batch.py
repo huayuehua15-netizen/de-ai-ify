@@ -21,9 +21,31 @@ from deaiify.services.styles import resolve_style
 router = APIRouter()
 
 
+def _effective_status(job, rows: list[dict]) -> str:
+    """DB 状态与逐条状态打架时，以逐条为准。
+
+    只在重试后的一小段竞态里发生：`start_retry()` 已经把失败条目就地复位成
+    pending，而 `_run_job` 还没来得及把 `job.status` 从 `failed` 改成
+    `running` 并提交。此时若照 DB 报 "failed"，前端会立刻停止轮询，
+    用户就看不到重试的结果了 —— 所以这里宁可报 running。
+    """
+    db_status = job.status
+    if db_status in ("done", "failed") and any(
+        r.get("status") in ("pending", "running") for r in rows
+    ):
+        return "running"
+    return db_status
+
+
 def _to_out(job, rows: list[dict]) -> BatchJobOut:
     settled = sum(1 for r in rows if r.get("status") in ("ok", "failed"))
     total = job.total or len(rows) or 1
+    status = _effective_status(job, rows)
+    # 计数从 rows 现算而不是读 job.done/job.failed：重试把失败条目复位成
+    # pending 之后、_save_results 落库之前，DB 里的 done/failed 是上一轮的旧值，
+    # 直接透出会出现「失败 3 条 + 进度 100%」这种自相矛盾的响应。
+    done = sum(1 for r in rows if r.get("status") == "ok")
+    failed = sum(1 for r in rows if r.get("status") == "failed")
     items = [
         BatchItemOut(
             index=row.get("index", i),
@@ -42,10 +64,10 @@ def _to_out(job, rows: list[dict]) -> BatchJobOut:
     ]
     return BatchJobOut(
         job_id=job.id,
-        status=job.status,  # type: ignore[arg-type]
+        status=status,  # type: ignore[arg-type]
         total=job.total,
-        done=job.done,
-        failed=job.failed,
+        done=done,
+        failed=failed,
         pending=max(0, job.total - settled),
         progress=round(settled / total, 4),
         style=job.style,
@@ -101,6 +123,30 @@ async def get_batch(
     job, rows = await batch_svc.get_job(session, job_id)
     if job is None:
         raise ApiError("not_found", f"批量任务 {job_id} 不存在", 404)
+    return _to_out(job, rows)
+
+
+@router.post("/batch/{job_id}/retry", response_model=BatchJobOut, summary="重试失败的条目")
+async def retry_batch(
+    job_id: str,
+    session: AsyncSession | None = Depends(get_session),
+) -> BatchJobOut:
+    """只重跑该任务里失败的条目，成功的保持原样。
+
+    为什么需要它：一批 50 条里挂了 3 条（上游超时、限流），
+    现在只能整批重建——等于让用户为 3 条的失败重付 47 次的模型费用。
+    """
+    if session is None:
+        raise ApiError("storage_unavailable", "重试批量任务需要可用存储", 503)
+    job, rows = await batch_svc.get_job(session, job_id)
+    if job is None:
+        raise ApiError("not_found", f"批量任务 {job_id} 不存在", 404)
+    try:
+        batch_svc.start_retry(job_id)
+    except batch_svc.RetryNotPossible as exc:
+        # 409：目标状态与请求冲突（正在跑 / 原文没了），不是参数错也不是服务挂了
+        raise ApiError(exc.code, exc.message, 409) from exc
+    job, rows = await batch_svc.get_job(session, job_id)
     return _to_out(job, rows)
 
 

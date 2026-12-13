@@ -58,9 +58,16 @@ def _out(row) -> HistoryOut:  # noqa: ANN001 - SQLAlchemy 实例
 @router.get("/history", response_model=list[HistoryOut], summary="改写历史")
 async def list_history(
     limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0, description="跳过最近多少条（分页用）"),
     session: AsyncSession = Depends(get_session),
 ) -> list[HistoryOut]:
-    return [_out(r) for r in await svc.list_history(session, limit)]
+    """倒序分页。
+
+    **契约不变**：仍是 `list[HistoryOut]`，不加外层包装——前端已有的
+    `fetchHistory()` 与 e2e 都按裸数组读。总条数因此不在这里给，
+    由调用方用「返回条数 == limit」判断是否还有下一页（见 history-page）。
+    """
+    return [_out(r) for r in await svc.list_history(session, limit, offset)]
 
 
 @router.delete("/history", response_model=ClearOut, summary="一键清除历史")

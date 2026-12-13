@@ -276,6 +276,54 @@ def test_delete_one_history(db_client) -> None:
     assert len(run_async(query_all(RewriteHistory))) == 1
 
 
+def test_history_pagination_offset(db_client) -> None:
+    """`offset` 翻页：每页按时间倒序、互不重叠、拼起来正好是全集。
+
+    这里直接落 5 条记录而不是走改写接口——分页要的是顺序与边界，
+    与改写链路无关，省掉 5 次 mock 调用。
+    """
+    from deaiify.services.history import record
+
+    async def _seed() -> None:
+        async with _session() as session:
+            for i in range(5):
+                await record(
+                    session,
+                    text=f"原文{i}",
+                    lang="zh",
+                    style="natural",
+                    model="m",
+                    score_before=50,
+                    score_after=20,
+                    store_text=False,
+                )
+
+    run_async(_seed())
+
+    full = db_client.get("/api/v1/history?limit=200").json()
+    assert len(full) == 5
+    full_ids = [r["id"] for r in full]
+
+    # 分两页，每页 2 条：拼起来应该与整页顺序完全一致（无重复、无遗漏）
+    p1 = db_client.get("/api/v1/history?limit=2&offset=0").json()
+    p2 = db_client.get("/api/v1/history?limit=2&offset=2").json()
+    p3 = db_client.get("/api/v1/history?limit=2&offset=4").json()
+    assert [r["id"] for r in p1 + p2 + p3] == full_ids
+    # offset 超出总数 → 空数组而不是报错（前端「加载更多」按钮的兜底）
+    assert db_client.get("/api/v1/history?offset=99").json() == []
+
+
+def test_history_offset_rejects_negative(db_client) -> None:
+    """负数 offset 由 Query(ge=0) 拦成 422，不会变成「从倒数第几条开始」。"""
+    assert db_client.get("/api/v1/history?offset=-1").status_code == 422
+
+
+def test_history_limit_capped(db_client) -> None:
+    """limit 上限 200：超过就 422，避免一次把整张表拉爆内存。"""
+    assert db_client.get("/api/v1/history?limit=201").status_code == 422
+    assert db_client.get("/api/v1/history?limit=0").status_code == 422
+
+
 def test_history_ttl_expiry(monkeypatch: pytest.MonkeyPatch, db_client) -> None:
     """history_ttl_days → expires_at 有值；purge_expired 能清。"""
     import httpx2 as hx2

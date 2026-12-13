@@ -115,9 +115,12 @@ test.describe("改写链路（假上游）", () => {
       timeout: 30_000,
     });
 
-    // 版本 Tab 上的 Δ 应该显示为负数（改写使 AI 味下降）
-    const deltas = await page.locator("text=/^-\\d+$/").allTextContents();
-    expect(deltas.length).toBeGreaterThan(0);
+    // 版本 Tab 上的 Δ 应该显示为负数（改写使 AI 味下降）。
+    // 注意时序：`采纳` 出现只说明收到了 version 帧，Δ 是随后的 score 帧才填的，
+    // 直接 allTextContents() 会偶发为空——必须等它出现（title 是"AI 味下降"）。
+    const falling = page.getByTitle("AI 味下降").first();
+    await expect(falling).toBeVisible({ timeout: 20_000 });
+    expect(await falling.textContent()).toMatch(/^-\d+$/);
 
     // 采纳后总分应低于原文
     await page.getByRole("button", { name: "采纳" }).first().click();
