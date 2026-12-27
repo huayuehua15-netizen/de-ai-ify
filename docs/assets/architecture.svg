@@ -57,7 +57,7 @@
   </g>
   <text x="482" y="264" fill="#d1fae5" font-size="17" font-weight="700">评分引擎 · 8 维</text>
   <text x="482" y="288" fill="#6ee7b7" font-size="12">套话 / 句长 / 连接词 / 名词化 / 结构 / 模板 / 空泛 / 个性化</text>
-  <text x="482" y="309" fill="#64748b" font-size="11">961 条中英词库 · 7 类文体权重 · 纯本地毫秒级</text>
+  <text x="482" y="309" fill="#64748b" font-size="11">909 条中英词库 · 7 类文体权重 · 纯本地毫秒级</text>
   <text x="482" y="382" fill="#e2e8f0" font-size="17" font-weight="700">改写管线</text>
   <text x="482" y="406" fill="#7c8ca6" font-size="12">5 种风格并行 · SSE 流式 · 事实锚点注入</text>
   <text x="482" y="500" fill="#e2e8f0" font-size="17" font-weight="700">质量闸门</text>

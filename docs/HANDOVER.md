@@ -1,6 +1,6 @@
 # 进度交接
 
-> **最后更新** 2026-12-13（Asia/Shanghai）
+> **最后更新** 2026-12-26（Asia/Shanghai）
 > **用途**：给下一个接手的人（或下一轮的我）一份「现在在哪、为什么在这、下一步往哪走」的快照。
 > **不写什么**：规格与设计判断在 [`DEVELOPMENT.md`](./DEVELOPMENT.md)，改动历史在 [`CHANGELOG.md`](../CHANGELOG.md)。这份文档只记录状态、坑与未决项，三者不重复。
 
@@ -21,13 +21,13 @@
 
 | 门 | 命令 | 结果 |
 |---|---|---|
-| 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **216 passed, 1 skipped**（213s；217 收集，2026-12-14 重测） |
+| 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **223 passed, 1 skipped**（224 收集，2026-12-26；junit 报告确认 0 failures/0 errors；沙箱 safe-delete 钩子干扰退出码，以 junit 为准） |
 | 后端静态 | `uv run --project apps/api ruff check apps/api` | All checks passed |
 | 后端格式 | `uv run --project apps/api ruff format --check apps/api` | 已格式化（文件数随新增测试变化，见运行输出） |
 | 前端单测 | `pnpm --filter web test` | **91 passed（11 files）** |
 | 前端类型 | `pnpm --filter web exec tsc --noEmit` | 退出 0 |
 | 前端 lint | `pnpm --filter web lint` | 退出 0 |
-| e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **45 passed（11 spec）**（需先按 §3.2 起三件套） |
+| e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **45 passed（11 spec）**（2026-12-13 基线；2026-12-26 因沙箱 safe-delete 拦截 Playwright 启动清理未能复跑，已用真实三件套 + Web 代理验证 analyze / SSE / SSRF 链路） |
 | 编码 | `$env:PYTHONIOENCODING="utf-8"; python .github/scripts/check_encoding.py` | 全部合法 UTF-8 |
 
 > 后端测试为什么不用 `uv run ... pytest`：本机应用控制策略会拦 `pytest.exe`（`os error 4551`），详见 §3.1。
@@ -37,13 +37,13 @@
 **用例分布**（`pytest --collect-only` 实测，2026-12-14）：
 
 ```
-test_api_providers       23   test_api_batch           21   test_cli                17
+test_api_providers       26   test_api_batch           21   test_cli                17
 test_register            15   test_weights             15   test_cli_lex            14
-test_api_rewrite         14   test_engine              13   test_privacy_history    12
-test_api_lexicons        12   test_segment             11   test_config_toml         9
+test_api_rewrite         16   test_engine              13   test_privacy_history    12
+test_api_lexicons        13   test_segment             11   test_config_toml         9
 test_api_analyze          9   test_api_styles           8   test_corpus              7
-test_health               6   test_api_rewrite_respx    4   test_cli_serve           4
-test_config               3                                         共计 217（216 passed + 1 skipped）
+test_health               6   test_api_rewrite_respx    5   test_cli_serve           4
+test_config               3                                         共计 224（223 passed + 1 skipped）
 ```
 
 e2e：`apps/web/e2e/` 下 11 个 spec —— `smoke` 11（含 5 个页面可达，**由 `for` 循环生成**）/ `editor` 6 / `workspace-tools` 5 / `batch` 4 / `rewrite` 4 / `history-paging` 3 / `lexicon` 3 / `privacy` 3 / `batch-retry` 2 / `settings` 2 / `styles` 2 = **45**。
@@ -385,6 +385,29 @@ SSE 长时间占住连接，任何一次瞬断都会让**整个词库组从顶�
 
 这条是 e2e `lexicon.spec.ts` 偶发红（`chip` 找不到，但 `GET /lexicons` 用 curl 查得到）暴露的：
 单独跑必绿、全量跑必红，典型的"前一条用例的上游请求把连接占满/打了一下限流"。
+
+### 2.20 全项目审计后的安全与缺陷修复（2026-12-26，未改功能契约）
+
+按 P0/P1/P2 一次修完，门禁见 §1：
+
+| 级 | 修复 | 关键文件 |
+|---|---|---|
+| P0 | **SSRF 防护**：`validate_endpoint()` 校验 `base_url`（http/https、禁 userinfo、解析全部 IP 拒绝非 global），覆盖 `/providers/test`、`POST/PATCH /providers`、`/{id}/test`；`DEAIIFY_ENV=prod` 拒绝 loopback（Ollama 始终允许），dev 允许本机假上游/vLLM；内网网关需 `DEAIIFY_ALLOW_PRIVATE_ENDPOINTS=1` | `services/providers.py`、`SECURITY.md`、`.env.example` |
+| P0 | **单 key 边界如实说明**：Web proxy 会自动补 `Authorization`，单 key 只防直连 API 端口、不构成用户鉴权；对外部署必须反代层加真实认证；compose 的 PG 口令改 `${DEAIIFY_POSTGRES_PASSWORD:-deaiify}` | `apps/web/proxy.ts`、`SECURITY.md`、`README.md`、`docker-compose.yml` |
+| P1 | **自定义禁词进 Prompt**：内置 cliches+vague 中文 355 条、英文 192 条，原先拼在 extra 前再截断 100，用户词 100% 被丢；改为 extra 优先，且本文实际命中的内置词优先 | `services/rewrite.py:forbidden_terms` |
+| P1 | **SSE 长流不占连接池**：`/rewrite/stream` 准备阶段用完即关会话，`_record_history` 每次独立短会话 | `api/routers/rewrite.py` |
+| P1 | **ReDoS + 事件循环**：`compile_safe_regex()` 静态拒绝嵌套量词/重复选择分支；`analyze` 与 `evaluate_gate` 全部进 `asyncio.to_thread` | `engine/lexicon.py`、`services/lexicons.py`、`services/rewrite.py`、`services/batch.py`、路由 |
+| P1 | **上游 4xx 不重试**：`ProviderError.upstream_status` 保留原始码仅用于 `_retryable`（408/429/5xx），对外仍归一 502；补 `choices` 空防护 | `providers/base.py`、`openai_provider.py`、`anthropic_provider.py`、`ollama_provider.py` |
+| P1 | **批量落库与轮询**：每 job 单协程每 0.5s 节流写 DB（替掉每条 finally 并发写），异常不掀翻 gather；前端轮询瞬断退避续订 | `services/batch.py`、`components/batch-page.tsx` |
+| P1 | **HTTP client 复用**：`build_from_config` 按签名做 32 项 LRU 缓存 | `providers/registry.py` |
+| P2 | 事实锚点补 2 字母缩写（AI/API）、整串数字（3.2.1 不拆）；编辑态「测试连通性」用表单草稿；工作台超字数拦改写并复位旧评分；SSE 无 `done` 帧即报错；鉴权路径精确匹配 `/api/v1/health`；限流字典回收过期 key；CLI `lang`/`versions`/`concurrency`/长度校验；v1 密钥解密进线程池；Anthropic 支持 `base_url`；删死依赖 `alembic`（`uv.lock` 同步）；文档偏差校准 | `services/rewrite.py`、`api/routers/providers.py`、`components/settings-page.tsx`、`components/workspace.tsx`、`lib/sse.ts`、`main.py`、`api/ratelimit.py`、`cli.py`、`config.py`、`pyproject.toml`、`docs/DEVELOPMENT.md` |
+
+新增 7 条回归测试：SSRF（含 prod loopback）、编辑态草稿预检、自定义禁词进 prompt、锚点边界、4xx 不重试、危险正则拒绝。
+
+### 本轮验证与已知环境坑
+
+- `pytest --junitxml`：**223 passed / 1 skipped / 0 failures**；但本机沙箱 safe-delete 钩子会在 pytest 收尾时干扰退出码与末尾汇总行，**以 junit XML 为准**（同 §3.1 的应用控制策略问题）。
+- Playwright e2e 启动清理 `test-results` 时触发 `[safe-delete] ... ETIMEDOUT`，换 `--output` 目录仍复现，属沙箱限制非代码回归；改为真实三件套（假上游 9100 / API 8100 / Web build+start 3100）实测：`/api/v1/health`、评分（73 分/4 findings）、SSRF 拦截 169.254.169.254、SSE 全序列（start/128 delta/retry/version/score/done）均正常。
 
 ---
 

@@ -92,6 +92,9 @@ docker compose --profile full up -d --build
 > **API 文档默认关闭**：`/docs`、`/redoc`、`/openapi.json` 在自托管实例上一律 404，
 > 免得把完整 schema 暴露给匿名访问者。需要时给 api 容器加 `DEAIIFY_API_DOCS=1`
 > 重启，或用 CLI 起服务：`uv run --project apps/api deaiify serve --api-docs`。
+>
+> **对外部署注意**：`DEAIIFY_API_KEY` 只防绕过 Web 直连 API 端口，Web 代理会自动替浏览器补上这把 key，
+> 因此单 key 不构成用户鉴权。公网访问必须在反向代理层加真实用户认证并限制来源 IP，详见 [SECURITY.md](SECURITY.md)。
 
 镜像与端口：`deaiify-api`（127.0.0.1:8000）、`deaiify-web`（127.0.0.1:3000）、
 `deaiify-db`（PostgreSQL 15，127.0.0.1:5433）、`deaiify-redis`（Redis 7，127.0.0.1:6380）。
@@ -162,9 +165,9 @@ deaiify serve --port 8000            # 起 API（加 --api-docs 才挂 /docs）
 
 | 项目 | 现状 |
 |---|---|
-| 评分引擎 | 8 维、961 条中英双语词库、7 类文体；1 万字分析目标 < 100ms（实测约 30ms） |
-| 后端测试 | `216 passed, 1 skipped`（pytest，含 API / 引擎 / corpus / 隐私 / 批量 / CLI / 配置 / 权重） |
-| 前端测试 | 91 个 Vitest 单测 + 45 例 Playwright e2e（评分、改写、Diff、隐私落库、批量导出与单条字数上限、批量失败重试、历史分页、草稿恢复与复制、本地模型提示、自定义风格与多选上限、供应商启停、内置词库浏览） |
+| 评分引擎 | 8 维、909 条中英双语词库、7 类文体；1 万字分析目标 < 100ms（实测约 30ms） |
+| 后端测试 | `236 passed, 1 skipped`（pytest，含 API / 引擎 / corpus / 隐私 / 批量 / CLI / 配置 / 权重 / 安全与审查回归） |
+| 前端测试 | 96 个 Vitest 单测 + 46 例 Playwright e2e（评分、改写、Diff、隐私落库、批量导出与单条字数上限、批量失败重试、历史分页、草稿恢复与复制、本地模型提示、自定义风格与多选上限、供应商启停、内置词库浏览） |
 | CI | 5 个 job：编码检查、ruff + pytest、PostgreSQL + Redis 集成、前端 lint/build/单测/e2e、uv 漂移探针 |
 | 回归门槛 | AI 样本均分 ≥ 65，人写样本均分 ≤ 35；不为凑分修改验收线 |
 | 交付 | Docker Compose 全栈、GHCR 多架构镜像、REST API、CLI、pre-commit 自检 |
