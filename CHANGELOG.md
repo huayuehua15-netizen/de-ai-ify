@@ -23,6 +23,9 @@
 - **Web 安全响应头**：`X-Frame-Options: DENY`、`CSP frame-ancestors 'none'`、`nosniff`、
   `Referrer-Policy`、`Permissions-Policy`，降低点击劫持/嗅探面
 - **安全文档补齐**：`optin` 原文明文落库、主密钥备份/换机、HTTPS 传输边界、Docker 默认数据库口令
+- **自定义正则超时用例改为确定性验证**：旧用例在全量负载下期待“超时后继续匹配后面的合法串”，
+  与实现契约“超时该条整条跳过”冲突，偶发失败；现把 timeout 临时压到 `1e-9` 强制走超时分支，
+  断言 fail-closed、同词库普通词条仍命中、HTTP 不阻塞（`test_review_fixes.py`）
 
 ### 新增（2026-12-14）
 

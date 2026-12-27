@@ -1,6 +1,6 @@
 # 进度交接
 
-> **最后更新** 2026-12-26（Asia/Shanghai）
+> **最后更新** 2026-12-27（Asia/Shanghai）
 > **用途**：给下一个接手的人（或下一轮的我）一份「现在在哪、为什么在这、下一步往哪走」的快照。
 > **不写什么**：规格与设计判断在 [`DEVELOPMENT.md`](./DEVELOPMENT.md)，改动历史在 [`CHANGELOG.md`](../CHANGELOG.md)。这份文档只记录状态、坑与未决项，三者不重复。
 
@@ -10,43 +10,45 @@
 
 | 项 | 值 |
 |---|---|
-| 分支 | `main`，领先 `origin/main`（本轮提交未 push；数量见 `git rev-list --count origin/main..HEAD`，此处不写死） |
-| 最新提交 | `git log --oneline origin/main..HEAD` 才是权威，别抄这里 |
-| 工作树 | 本轮改动按「feat → docs → ci → docs」分开提交（见 §6 清单），工作树干净 |
+| 分支 | `main`；收尾时与 `origin/main` 同步（`git rev-list --left-right --count origin/main...HEAD` 应为 0/0）。若看到本地领先，说明本文档/测试修正尚未 push，先 `git push` |
+| 最新提交 | 本文档提交前为 `d6c2db0`（本轮测试修正）；文档提交紧随其后，`git log -1` 才是权威 |
+| 工作树 | 本轮按「fix → feat → docs → docs → fix → test → docs」分开提交（见 §6 清单）；仅 `.box-agent/`、`.workbuddy/` 等工具目录未跟踪，不纳入提交 |
 | 应用版本 | `0.2.0`（`package.json` / `apps/api/pyproject.toml` 一致） |
 | 引擎版本 | `engine_version = 1.0.0`（`apps/api/src/deaiify/engine/version.py`，独立于应用版本） |
-| 规模 | 跟踪文件 202 个；Python 包 7021 行 / 测试 3623 行（56 + 20 个 .py）；Web 端 TS+TSX+CSS 8842 行（57 个文件，含 e2e 11 个 1311 行） |
+| 规模 | 跟踪文件 208 个；Python 包 7472 行 / 测试 4102 行（56 + 21 个 .py）；Web 端 TS+TSX+CSS 9374 行（62 个文件，含 e2e 12 个 1425 行） |
 
-### 门禁基线（2026-12-13 实测）
+### 门禁基线（2026-12-27 实测）
 
 | 门 | 命令 | 结果 |
 |---|---|---|
-| 后端测试 | `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` | **223 passed, 1 skipped**（224 收集，2026-12-26；junit 报告确认 0 failures/0 errors；沙箱 safe-delete 钩子干扰退出码，以 junit 为准） |
+| 后端测试 | `cd apps/api; ./.venv/Scripts/python.exe -m pytest -q` | **237 passed, 1 skipped**（238 收集；junit 报告 0 failures/0 errors；2026-12-27 全量重跑 205.39s） |
 | 后端静态 | `uv run --project apps/api ruff check apps/api` | All checks passed |
-| 后端格式 | `uv run --project apps/api ruff format --check apps/api` | 已格式化（文件数随新增测试变化，见运行输出） |
-| 前端单测 | `pnpm --filter web test` | **91 passed（11 files）** |
+| 后端格式 | `uv run --project apps/api ruff format --check apps/api` | 77 files already formatted |
+| 前端单测 | `pnpm --filter web test` | **96 passed（12 files）** |
 | 前端类型 | `pnpm --filter web exec tsc --noEmit` | 退出 0 |
 | 前端 lint | `pnpm --filter web lint` | 退出 0 |
-| e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **45 passed（11 spec）**（2026-12-13 基线；2026-12-26 因沙箱 safe-delete 拦截 Playwright 启动清理未能复跑，已用真实三件套 + Web 代理验证 analyze / SSE / SSRF 链路） |
+| e2e | `cd apps/web; node node_modules/@playwright/test/cli.js test` | **46 passed（11 spec）**（2026-12-27 生产构建 + 隔离 API 8100 + 假上游 9100 实测；`--list` = 46 tests in 11 files） |
+| 前端构建 | `pnpm --filter web build` | 成功，9 个静态页（`/`、`/_not-found`、`/batch`、`/history`、`/lexicon`、`/settings`、`/styles`） |
 | 编码 | `$env:PYTHONIOENCODING="utf-8"; python .github/scripts/check_encoding.py` | 全部合法 UTF-8 |
 
 > 后端测试为什么不用 `uv run ... pytest`：本机应用控制策略会拦 `pytest.exe`（`os error 4551`），详见 §3.1。
 
 唯一 skip：`apps/api/tests/test_health.py:102`，需要标准栈 PG + Redis（CI 的 `api-int` job 或本机 compose 才会跑）。
 
-**用例分布**（`pytest --collect-only` 实测，2026-12-14）：
+**用例分布**（junit XML 实测，2026-12-27）：
 
 ```
 test_api_providers       26   test_api_batch           21   test_cli                17
-test_register            15   test_weights             15   test_cli_lex            14
-test_api_rewrite         16   test_engine              13   test_privacy_history    12
-test_api_lexicons        13   test_segment             11   test_config_toml         9
-test_api_analyze          9   test_api_styles           8   test_corpus              7
-test_health               6   test_api_rewrite_respx    5   test_cli_serve           4
-test_config               3                                         共计 224（223 passed + 1 skipped）
+test_api_rewrite         17   test_register            15   test_weights             15
+test_cli_lex             14   test_api_lexicons        13   test_engine              13
+test_review_fixes        13   test_privacy_history     12   test_segment             11
+test_api_analyze          9   test_config_toml          9   test_api_styles           8
+test_corpus               7   test_health               6   test_api_rewrite_respx    5
+test_cli_serve            4   test_config               3
+                                                         共计 238（237 passed + 1 skipped）
 ```
 
-e2e：`apps/web/e2e/` 下 11 个 spec —— `smoke` 11（含 5 个页面可达，**由 `for` 循环生成**）/ `editor` 6 / `workspace-tools` 5 / `batch` 4 / `rewrite` 4 / `history-paging` 3 / `lexicon` 3 / `privacy` 3 / `batch-retry` 2 / `settings` 2 / `styles` 2 = **45**。
+e2e：`apps/web/e2e/` 下 11 个 spec —— `smoke` 11（含 5 个页面可达，**由 `for` 循环生成**）/ `editor` 6 / `workspace-tools` 6 / `batch` 4 / `rewrite` 4 / `history-paging` 3 / `lexicon` 3 / `privacy` 3 / `batch-retry` 2 / `settings` 2 / `styles` 2 = **46**。
 
 > `npx playwright test --list` 才是权威计数。用 `grep '^\s*test('` 会漏掉循环生成的 5 条，只数到 21。
 
@@ -120,7 +122,8 @@ e2e：`apps/web/e2e/` 下 11 个 spec —— `smoke` 11（含 5 个页面可达�
 
 **修法（两道）**：
 
-1. **补语料**：`corpus/ai-en.txt` 12 → 24 篇，`ai-en` 均分 58.7 → **66.9**（min 52 / max 84），
+1. **补语料**：`corpus/ai-en.txt` 12 → 24 篇，`ai-en` 均分 58.7 → **66.9**（min 52 / max 84；
+   2026-12-27 短文本校准后为 65.6），
    合计 AI 均分 66.3 → **67.9**。新增 12 篇是手写的 LLM 文风仿写（主题：learning / talent /
    marketing / wellness / supply chain / CX / strategy / innovation / sustainability / data /
    remote / communication），**没有改权重、没有动验收线**。写之前先用临时脚本打分筛，
@@ -406,8 +409,9 @@ SSE 长时间占住连接，任何一次瞬断都会让**整个词库组从顶�
 
 ### 本轮验证与已知环境坑
 
-- `pytest --junitxml`：**223 passed / 1 skipped / 0 failures**；但本机沙箱 safe-delete 钩子会在 pytest 收尾时干扰退出码与末尾汇总行，**以 junit XML 为准**（同 §3.1 的应用控制策略问题）。
-- Playwright e2e 启动清理 `test-results` 时触发 `[safe-delete] ... ETIMEDOUT`，换 `--output` 目录仍复现，属沙箱限制非代码回归；改为真实三件套（假上游 9100 / API 8100 / Web build+start 3100）实测：`/api/v1/health`、评分（73 分/4 findings）、SSRF 拦截 169.254.169.254、SSE 全序列（start/128 delta/retry/version/score/done）均正常。
+- `pytest --junitxml`：**237 passed / 1 skipped / 0 failures**（2026-12-27 重跑）；本机沙箱 safe-delete 钩子偶尔干扰退出码与末尾汇总行，**以 junit XML 为准**（同 §3.1 的应用控制策略问题）。
+- Playwright e2e 曾在启动清理 `test-results` 时触发 `[safe-delete] ... ETIMEDOUT`，换 `--output` 目录仍复现，属沙箱限制非代码回归；2026-12-27 按 §3.2 起真实三件套（假上游 9100 / API 8100 / Web build+start 3100）后 **46/46 全绿**。`6723d26` 之后只改响应头、文档与常量时间比较，未再重跑 e2e；响应头已用 curl 单独验证。
+- 自定义正则的运行时兜底新增了一条确定性回归：测试把 `_USER_REGEX_TIMEOUT_S` 临时压到 `1e-9`，强制走 `TimeoutError` 分支，确认超时词条 **fail-closed（整条跳过）**，同词库的普通词条照常命中，HTTP 请求不阻塞。此前用 `a*`×12+`b` 期待“超时后还能继续匹配”的写法在全量负载下会偶发失败，已由 `d6c2db0` 修正。
 
 ---
 
@@ -539,7 +543,7 @@ node node_modules/@playwright/test/cli.js test
 2. **别拿可见文本当去重指纹**。历史表的「时间 + 模型 + 字数」拼起来会撞，`new Set(innerText).size < 行数` 并不代表有重复行。为此给 `<tr>` 加了 `data-id={it.id}`（只服务 e2e，不参与逻辑）。
 3. **Δ 徽标晚于「采纳」按钮出现**。`rewrite.spec.ts` 原来在 `采纳` 可见后立刻 `allTextContents()` 抓 `^-?\d+$`，偶发为空——Δ 是随后的 `score` 帧才填的。改成等 `getByTitle("AI 味下降")` 出现再读。
 
-另外把工作台的词库列表请求改成**失败重试一次**（1.2s 后补发）：它只在挂载时发一次，一次瞬断（代理重启 / 限流）就会让整个词库组永久消失，用户看到的是"我建的词库没了"。全量 e2e 从 39 passed / 2 failed 变为 **41 passed**（2026-12-14 再扩到 **45 passed / 11 spec**），`lexicon.spec.ts:51` 与 `rewrite.spec.ts:107` 各重复跑 3 次也稳定绿。
+另外把工作台的词库列表请求改成**失败重试一次**（1.2s 后补发）：它只在挂载时发一次，一次瞬断（代理重启 / 限流）就会让整个词库组永久消失，用户看到的是"我建的词库没了"。全量 e2e 从 39 passed / 2 failed 变为 **41 passed**（2026-12-14 扩到 45 passed / 11 spec；2026-12-27 再扩到 **46 passed / 11 spec**），`lexicon.spec.ts:51` 与 `rewrite.spec.ts:107` 各重复跑 3 次也稳定绿。
 
 ---
 
@@ -554,6 +558,22 @@ node node_modules/@playwright/test/cli.js test
 ---
 
 ## 6. 上一轮的提交清单（已 push，仅作历史参考）
+
+**本轮（2026-12-27，已 push；本文档更新随后单独提交）**
+
+```
+d6c2db0  test(api): 固定自定义正则超时用例，验证 fail-closed
+6723d26  fix(install,security): 补齐安装一致性说明与安全加固
+e281696  docs(readme): 重做中英双语项目介绍页与宣传图
+8135c56  docs: 同步词库条数、评分公式与测试基线
+dd391f0  feat(web): 重做校对台界面并统一全站页眉
+5c6d984  fix(api): 完成严格审查修复并校准短文本评分
+```
+
+`5c6d984` 是主体（45 个文件，+1257/−281），`dd391f0` 是前端重做（23 个文件，+663/−196）。
+`6723d26` 只改安装/安全文档与响应头，不改评分与 API 契约。
+
+**更早的历史（已 push，仅作参考）**
 
 ```
 7e996d5  feat(batch): 批量页按条拦超字数上限的条目
@@ -616,4 +636,189 @@ f921c44  feat(styles): 支持自定义改写风格（CRUD + 管理页 + CLI/批�
 
 ---
 
-*这份文档是活文档：每轮收尾时更新 §1 的状态表、§2 的缺口清单（修掉的划走）与 §4 的未决项。*
+## 7. 本轮进度（2026-12-27）
+
+这一节记录“这轮到底做了什么、证据在哪、还有什么没做”。规格细节仍看
+[`DEVELOPMENT.md`](./DEVELOPMENT.md)，逐条改动看 [`CHANGELOG.md`](../CHANGELOG.md)。
+
+### 7.1 起点与边界
+
+- 起点工作区有大量未提交改动，本地 `main` 领先 `origin/main` 18 个提交；本轮**没有回滚、覆盖或重排**任何既有改动，只改本次任务涉及的文件。
+- 所有运行验证都用隔离数据库与隔离端口（API 8030/8040/8050/8100、Web 3101、假上游 9100），**没有碰用户真实服务 3000/8000**；3100 是另一个项目的常驻服务，本轮也没碰。
+- 临时 SQLite 库放在 `_live_test/`，收尾删除；临时 key 文件用完即删，未写进仓库、日志或本文档。
+- 提交按「修复 → 前端 → 文档 → 安装/安全 → 测试」拆分，每个提交能独立说明一件事。
+
+### 7.2 严格审查与高价值修复（`5c6d984`）
+
+| 领域 | 处理 | 关键位置 |
+|---|---|---|
+| SSRF | `validate_endpoint()` 校验协议、userinfo、解析后的全部 IP；`DEAIIFY_ENV=prod` 拒绝 loopback/私网，Ollama 例外；内网网关需显式 `DEAIIFY_ALLOW_PRIVATE_ENDPOINTS=1` | `services/providers.py`、`SECURITY.md` |
+| 正则 ReDoS | 写入期 AST 预检（嵌套量词、重复分支、超长）；热路径改用 `regex` 引擎 + 50ms 超时；`analyze`/`evaluate_gate` 进 `asyncio.to_thread` | `engine/lexicon.py`、`services/rewrite.py` |
+| 上游错误 | 4xx 不重试（408/429/5xx 才重试），对外仍归一 502；补 `choices` 空响应防护 | `providers/base.py` 及各 provider |
+| 连接与批量 | SSE 准备阶段用完即关会话；批量每 job 单协程 0.5s 节流落库；前端轮询瞬断退避续订 | `api/routers/rewrite.py`、`services/batch.py` |
+| 鉴权与限流 | `/api/v1/health` 精确匹配；Bearer 比较改 `hmac.compare_digest`；限流字典回收过期 key；默认关闭 API docs、不启用 CORS | `main.py`、`api/ratelimit.py` |
+| CLI/配置 | `lang`/`versions`/`concurrency`/长度校验；`deaiify.toml` 优先级与敏感项不落配置文件 | `cli.py`、`config.py` |
+
+新增的回归集中在 `apps/api/tests/test_review_fixes.py`（13 例）。其中自定义正则超时用例在全量负载下曾偶发失败：旧写法期待“超时后继续逐位置扫描并命中后面的 `aaaaab`”，但实现契约是“超时该条跳过”。`d6c2db0` 把 timeout 临时压到 `1e-9` 强制走超时分支，断言 fail-closed、普通词条仍命中、HTTP 不阻塞，测试不再依赖负载和引擎优化。
+
+### 7.3 评分校准（回应“识别是不是太严格”）
+
+**结论：不是简单调低阈值，而是把“证据量”与“文本长度”分开。**
+
+- 套话/连接词/模板/名词化四个密度维度，分数改为 `min(饱和曲线, 每百字密度)`：
+  `saturating(count, gain) = 100 * (1 - exp(-gain * count))`，gain 分别为 1.2 / 1.05 / 1.0 / 1.05。短文本按“命中几处”判，长文本仍按密度判，一个词不再直接打满。
+- `register == "unknown"` 且 `chars < 60` 时，`vagueness` / `personal` 两个反向维度乘 `chars / 60`——一句话缺少具体信息，不代表强 AI 味。
+- 词库从 961 清到 **909**：删掉 `当前`、`当下的`、`其实` 这类高频普通词，以及 `vague.zh.txt` 末尾那串单字程度形容词；保留的仍是“明显套路化”的词。
+
+校准后的 corpus 实测（2026-12-27，`analyze` 逐篇重算）：
+
+| 语料 | 篇数 | 均分 | 最低 | 最高 |
+|---|---:|---:|---:|---:|
+| `ai-zh` | 40 | 66.2 | 48 | 89 |
+| `ai-en` | 24 | 65.6 | 50 | 81 |
+| `human-zh` | 40 | 19.0 | 0 | 37 |
+| `human-en` | 39 | 18.0 | 4 | 37 |
+| **AI 合计** | **64** | **66.0** | 48 | 89 |
+| **人写合计** | **79** | **18.5** | 0 | 37 |
+
+校准前（2026-12-14）AI 均分 69.3、人写 19.0；现在 AI 侧更克制，但仍高于验收线 65，人写侧远低于 35。分语言门槛（AI ≥ 60 / 人写 ≤ 40）仍通过。
+
+**边界**：这是启发式评分，不是“AI 检测器”的司法证据；它擅长抓模板化、空泛、机械连接，不擅长判断事实真假、作者身份或学术诚信。真实模型改写也只能证明“这条链路能把分数降下来”，不能证明“所有文本都能降”。
+
+### 7.4 改写禁词口径
+
+`services/rewrite.py:forbidden_terms()` 的顺序改为：
+
+1. 用户自定义词（`extra`，优先级最高）；
+2. 本文实际命中的内置 `cliches` / `vague` 词；
+3. 其余内置禁词；
+4. 截断到 100 条。
+
+这样不会出现“评分扣了分，但 prompt 里没告诉模型别用这个词”。新增 `test_forbidden_terms_include_terms_present_in_text` 固定该行为。
+
+### 7.5 前端三轮改版（`dd391f0`）
+
+- **品牌层**：抽出 `components/site-header.tsx` 挂到根布局，首页与 `/batch`、`/history`、`/lexicon`、`/settings`、`/styles` 共用；当前页用朱红下划线标识，不再每页各写一套页头。
+- **工作台**：顶栏拆成“工具排 + 导航排”，编辑器加订口页边线；桌面与窄屏都检查过，不再出现按钮被挤出视口。
+- **评分单**：重做档位尺、八维刻度、命中卡片；CV 显示两位小数；findings 列表不再嵌套滚动，长列表交给页面滚动。
+- **交互修复**：SSE 尾帧、草稿卸载、批量重试、历史 Δ、词库编辑等边角问题一并修；批量页补了节流窗口内跳页的 e2e。
+- **e2e**：从 45 扩到 **46**（`workspace-tools` 6 例，新增“节流窗口内跳页，最后几个字不丢”）。
+
+视觉证据在 `docs/assets/workspace.png`、`rewrite-diff.png`、`architecture.png`；架构图已同步 909 条词库。截图是当前生产构建，不是设计稿。
+
+### 7.6 真实模型全链路
+
+在隔离 API（8030）上接真实 OpenAI 兼容端点，模型 `deepseek-v4.1-flash`，临时 key 文件用完删除。覆盖：
+
+- `POST /analyze`：正常返回 73 分 / 8 维 / 4 条命中；
+- 非流式改写：**73 → 30，gate pass，attempts 1**（README 已固化这条真实样例）；
+- 流式 `natural` / `concise`：均返回 `start → delta → version → score → done`，无 error；
+- 批量：两批都跑完，失败条目为空；批量正文仍只在进程内存，重启会丢（已知限制）。
+
+这是一次单模型、单轮次的链路验证，不是模型排名，也不是评分准确率基准。真实 key 不写进文档、提交或截图。
+
+### 7.7 仓库门面与 README（`e281696`）
+
+- 中英双语 README 重做：30 秒体验、适用/不适用、八维权重表、真实改写对比、架构图、API/CLI 实测输出、隐私与安全、工程化、设计取舍、已知限制、FAQ、Roadmap、克制的 Star 引导。
+- 工作台 / Diff / 架构图换成当前生产界面；英文 README 与中文结构对齐。
+- GitHub 仓库 description 与 13 个 topics 已更新；社交预览图 `docs/assets/social-preview.png` 仍是旧版，GitHub 的 social preview 只能在网页端 Settings 上传（REST 不支持），见 §7.12。
+
+### 7.8 安装一致性与差异（`6723d26`）
+
+**同一套引擎、同一份代码；差异只在部署形态，不在评分/改写能力。**
+
+| 维度 | Docker Compose | 本地源码 |
+|---|---|---|
+| 存储 | 默认 Postgres + Redis（`full` profile） | 可 SQLite lite（`sqlite+aiosqlite:///./deaiify.db`） |
+| `DEAIIFY_ENV` | `prod`，默认拒绝私网/回环上游 | `dev`，允许本机假上游 / Ollama |
+| 镜像版本 | GHCR `latest` 可能滞后；要固定就拉版本 tag 或本地 build | 跟当前 checkout 一致 |
+| 模型 | 都要自己配 provider / key，不内置模型 | 同左 |
+| API key | 根 `.env` 给 API；Web 还需 `apps/web/.env.local` | 同左 |
+
+本轮补的坑：
+
+- `docker-compose.yml` 透传 Anthropic base URL、Ollama base URL、`ALLOW_PRIVATE_ENDPOINTS`、限流、字数上限、批量并发、改写超时、历史清理周期、默认 provider；新增 `host.docker.internal:host-gateway`，Linux 上可连宿主机 Ollama。
+- README 补 Docker 前置、GHCR 未公开时的本地 build 回退、生产数据库口令、SQLite lite 两行配置、`.env` 复制、API key 双 `.env` 说明。
+- lite 模式 SQLite 路径改为仓库根 `./deaiify.db`；原 `./data/` 未创建会直接 “unable to open database file”。
+
+**未做**：本轮没有实际 `docker build` / `docker pull` 镜像，只验证了 `docker compose --profile full config --quiet`；GHCR 包是否 public 需在仓库 Packages 页面确认。这两项是发布前检查，不是代码差异。
+
+### 7.9 安全复核（模型 key 与部署边界）
+
+**默认不会通过 API、前端或历史记录泄露模型 key：**
+
+- 供应商 key 用 Fernet v2 加密落库；响应只返回 `has_key` / `key_masked`，不返回明文；前端设置页也只显示掩码。
+- 仓库、日志、错误体、历史记录里没有明文 key；测试 `test_api_providers.py` 断言响应不含明文、DB 密文以 `v2:` 开头。
+- 主密钥 `.deaiify-secret` 在宿主机文件系统；换机/备份要一起带走，否则旧供应商 key 解不开（需重新录入）。这是“同机信任”的固有边界，不是端到端加密。
+- 明文 key 只在 TLS 连接内发给上游供应商；自建 HTTP 端点或中间代理可见。公网部署必须 HTTPS。
+
+**其他安全结论：**
+
+- **单 key 不是用户鉴权**：Web proxy 会自动补 `Authorization`，能打开 Web 管理页的人就能调用 `/api/*`、使用已保存的 key 额度。公网必须加反代认证（OAuth/Basic/SSO），不能只靠 `DEAIIFY_API_KEY`。
+- **optin 原文明文落库**：`DEAIIFY_STORE=optin` 且用户勾选“保存这次”时，原文以明文存历史表；共享数据库/备份场景保持 `never` 或做磁盘加密。
+- **Docker 默认数据库口令 `deaiify`** 只适合本机；共享/公网部署必须改强口令。
+- **SSRF** 已覆盖 `/providers/test`、创建/编辑 provider、`/{id}/test`；DNS rebinding / HTTP 代理仍是残余面，不能宣称“完全防住”。
+- **限流与批量队列是进程内**，多副本不共享；Redis 目前只参与健康检查。
+- Web 增加 `X-Frame-Options: DENY`、`CSP frame-ancestors 'none'`、`nosniff`、`Referrer-Policy`、`Permissions-Policy`；默认无 CORS、API docs 关闭、服务绑定 `127.0.0.1`。
+
+没有发现“直接泄露模型 key”的代码路径，但不能保证零漏洞；上面的边界就是当前安全模型。
+
+### 7.10 验证矩阵（2026-12-27）
+
+| 检查 | 命令 / 方式 | 结果 |
+|---|---|---|
+| 后端全量 | `cd apps/api; ./.venv/Scripts/python.exe -m pytest -q --junitxml=...` | **237 passed, 1 skipped**，205.39s |
+| 后端静态 | `uv run --project apps/api ruff check apps/api` | All checks passed |
+| 后端格式 | `uv run --project apps/api ruff format --check apps/api` | 77 files already formatted |
+| 前端单测 | `pnpm --filter web test` | **96 passed（12 files）** |
+| 类型 / lint | `tsc --noEmit`、`pnpm --filter web lint` | 退出 0 |
+| 构建 | `pnpm --filter web build` | 成功，9 个静态页 |
+| e2e 列表 | `node node_modules/@playwright/test/cli.js test --list` | 46 tests in 11 files |
+| e2e 全量 | 生产 build + 隔离 API 8100 + 假上游 9100 | **46/46**（2026-12-27；`6723d26` 后未再重跑） |
+| 编码 | `python .github/scripts/check_encoding.py` | 全部合法 UTF-8 |
+| Compose | `docker compose --profile full config --quiet` | 通过 |
+| lite API | `health` / 无 key 401 / 带 key 200 | 通过（8050，临时库已删） |
+| 安全头 | curl 生产 `next start` | 5 个响应头均存在 |
+
+**没有碰**：用户真实服务 3000/8000、真实数据库、真实 key 文件。
+**没有跑**：实际 Docker 镜像 build/pull、`6723d26` 之后的 e2e 全量、社交预览图上传。
+
+### 7.11 提交与清理
+
+本轮提交（已 push，`origin/main` 与 HEAD 同步）：
+
+```
+d6c2db0  test(api): 固定自定义正则超时用例，验证 fail-closed
+6723d26  fix(install,security): 补齐安装一致性说明与安全加固
+e281696  docs(readme): 重做中英双语项目介绍页与宣传图
+8135c56  docs: 同步词库条数、评分公式与测试基线
+dd391f0  feat(web): 重做校对台界面并统一全站页眉
+5c6d984  fix(api): 完成严格审查修复并校准短文本评分
+```
+
+清理：`_live_test/` 删除；本轮自建的 8030/8040/8050/8100/3101/9100 全部关闭；3100 属于另一个项目（ContractLens），未触碰；临时 key 文件删除；`.box-agent/`、`.workbuddy/` 是工具目录，未提交。
+
+### 7.12 未决项 / 下一步
+
+| 优先级 | 事项 | 现状 / 下一步 |
+|---|---|---|
+| P0 | 公网部署认证 | 单 key 不是用户鉴权；公网必须加反代认证 + HTTPS，或明确只在本机/内网用 |
+| P0 | Docker 镜像发布检查 | 本轮只验证 compose config；发布前实际 `docker build`，确认 GHCR 包可见性，或 README 已给的本地 build 回退 |
+| P1 | `6723d26` 后 e2e 全量 | 响应头/文档改动理论上不影响交互；发布前按 §3.2 再跑一次 46 例 |
+| P1 | 社交预览图 | 当前仍是旧版；在 GitHub Settings → Social preview 上传 `docs/assets/social-preview.png` |
+| P2 | 公共 demo | v1 不做；要做先补网关级限流与滥用防护 |
+| P2 | Alembic | 第一次改已有表结构时必须引入，否则老库不会自动加列 |
+| P2 | 英文文体识别 / 英文语料分层 | 当前英文评分可用，但 register 只做中文；corpus 未按文体分层 |
+| P3 | VS Code 插件 / GitHub Action / 真实基准 | Roadmap 项，不影响当前自部署 |
+
+### 7.13 接手顺序（建议）
+
+1. 先读 `README.md` 的“安装”和“安全”，再读 `SECURITY.md` 的边界，最后读本文 §1/§3。
+2. `git status --short --branch` + `git log --oneline -6`，确认没有别人的未提交改动。
+3. 跑 §1 的门禁；后端用 venv 的 `python -m pytest`，不要直接跑 `pytest.exe`（§3.1）。
+4. 要改评分，先跑 `corpus/`，再改文档里的权重/词库数字；不要只改阈值让样例过线。
+5. 要发布 Docker，先 `docker compose config`，再实际 build/pull + e2e；不要把“配置能展开”当成“镜像能跑”。
+
+---
+
+*这份文档是活文档：每轮收尾时更新 §1 的状态表、§2 的缺口清单（修掉的划走）与 §4 的未决项，并在 §7 追加本轮进度。*

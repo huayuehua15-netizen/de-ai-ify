@@ -406,7 +406,7 @@ pnpm lint && pnpm test && pnpm build   # 本地一次跑完
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) — 环境搭建、提交约定、PR 要求
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — 权威开发文档（架构、引擎规格、API 契约）
-- [docs/HANDOVER.md](docs/HANDOVER.md) — 当前状态、门禁基线、环境坑与未决项（接手先看这份）
+- [docs/HANDOVER.md](docs/HANDOVER.md) — 当前状态、门禁基线、环境坑、未决项与每轮进度（接手先看这份）
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — 社区行为准则
 - [SECURITY.md](SECURITY.md) — 漏洞报告渠道（请勿公开提 Issue）
 - [CHANGELOG.md](CHANGELOG.md) — 变更记录

@@ -359,7 +359,7 @@ Issues and PRs are welcome. Start with:
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) — environment, commit conventions, PR requirements
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — architecture, engine spec, API contract
-- [docs/HANDOVER.md](docs/HANDOVER.md) — current state, gates, environment gotchas, open items
+- [docs/HANDOVER.md](docs/HANDOVER.md) — current state, gates, environment gotchas, open items, and per-round progress
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - [SECURITY.md](SECURITY.md) — private vulnerability reports
 - [CHANGELOG.md](CHANGELOG.md)
