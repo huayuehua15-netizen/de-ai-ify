@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
 
       # QEMU 让 amd64 runner 也能构建 arm64（Apple Silicon / ARM 服务器）
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v3
 
       # PR 来自 fork 时 secrets 不可用，跳过登录只做构建验证
