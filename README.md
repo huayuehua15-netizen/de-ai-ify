@@ -173,6 +173,8 @@ CLI ───────────┘                    │
 
 ### 方式一：Docker（推荐，无需本地装 Python / Node）
 
+> 需要 Docker Engine/Desktop（含 Compose v2）。Windows/macOS 安装 Docker Desktop 即可。
+
 **用预构建镜像（最快，首次不用等构建）**
 
 ```bash
@@ -197,7 +199,13 @@ docker compose --profile full up -d --build
 镜像与端口：`deaiify-api`（127.0.0.1:8000）、`deaiify-web`（127.0.0.1:3000）、`deaiify-db`（PostgreSQL 15，127.0.0.1:5433）、`deaiify-redis`（Redis 7，127.0.0.1:6380）。
 
 > 镜像发布在 GHCR：`ghcr.io/huayuehua15-netizen/de-ai-ify-api` / `-web`，支持 amd64 / arm64。
+> 如果 `pull` 返回 `unauthorized`，说明镜像包尚未公开或本机未登录：在仓库 Packages 页面把两个包设为 public，
+> 或先 `docker login ghcr.io`；也可以直接走上面的 `--build` 本地构建。
 > 只想要存储、应用在宿主机热重载：`docker compose up -d db redis`。
+
+> **生产部署务必改数据库口令**：compose 默认 `DEAIIFY_POSTGRES_PASSWORD=deaiify`，只适合本机；
+> 公网或共享主机请设为强口令。若口令含 `@`、`:` 等字符，需要 URL 编码，或直接覆盖
+> `DEAIIFY_DATABASE_URL`。
 
 ### 方式二：本地开发
 
@@ -205,11 +213,41 @@ docker compose --profile full up -d --build
 
 ```bash
 pnpm install
+cp .env.example .env             # Windows: Copy-Item .env.example .env
 docker compose up -d db redis   # 无 Docker 可跳过，用 lite 模式（SQLite）
 pnpm dev                        # 同时启动 API :8000 与 Web :3000
 ```
 
 首次会自动用 uv 创建 Python 3.13 虚拟环境并安装依赖。
+
+**无 Docker（SQLite lite 模式）**：把 `.env` 里这两行取消注释即可，不需要先建 `data/` 目录：
+
+```dotenv
+DEAIIFY_DATABASE_URL=sqlite+aiosqlite:///./deaiify.db
+DEAIIFY_REDIS_URL=
+```
+
+SQLite 文件落在仓库根（已 gitignore），评分功能完整；限流与批量队列退化为进程内、单 worker。
+
+> **本地启用 API key 时**：根 `.env` 会被 API 读取，但 Next 只加载 `apps/web` 下的 `.env*`。
+> 如果设置了 `DEAIIFY_API_KEY`，请在 `apps/web/.env.local` 再写一份同名变量（或直接 `export`），
+> 否则 Web 代理不会带鉴权头，浏览器侧会 401。Docker 部署已自动同时注入 api/web，无需两份。
+
+### 安装后的功能差异
+
+同一套代码、同一个评分引擎，安装方式不会改变评分结果；差异只在运行配置：
+
+| 项目 | Docker 全栈 | 本地源码 |
+|---|---|---|
+| 存储 | PostgreSQL 15 + Redis 7 | 标准栈同上；无 Docker 时 SQLite + 进程内队列 |
+| `DEAIIFY_ENV` | `prod`：SSRF 默认拒绝私网/回环 | `dev`：允许 loopback，方便本机 vLLM / 假上游 |
+| 代码版本 | `latest` 镜像 = CI 最近一次 main；要当前源码请 `--build` | 始终是工作区源码 |
+| 改写能力 | 取决于你在「模型设置」配置的供应商 | 同上；评分都不需要模型 |
+| 可调参数 | compose 已透传常用环境变量；自定义权重需把文件挂进容器 | 直接改 `.env` / `deaiify.toml` |
+
+> Docker 里连宿主机 Ollama：把 `DEAIIFY_OLLAMA_BASE_URL` 设为 `http://host.docker.internal:11434`，
+> 并设 `DEAIIFY_ALLOW_PRIVATE_ENDPOINTS=1`（生产默认拒绝私网；这是有意的 SSRF 防护）。
+> Linux 下 compose 已加 `host-gateway` 映射。
 
 ```powershell
 pnpm check:env    # 环境自检
@@ -282,12 +320,15 @@ high    repetition   其次，它降低了运…  与前句结构雷同（连续
 | 数据 | 默认行为 |
 |---|---|
 | 评分 | 纯本地规则引擎，不联网、不调模型 |
-| 原文 | 默认不落库；历史只存哈希、字数与分数 |
+| 原文 | 默认不落库；历史只存哈希、字数与分数。仅 `optin` 且请求显式勾选时，原文以**明文**写入数据库 |
 | 批量正文 | 只存在服务进程内存，重启后正文丢失（进度与分数仍在） |
-| 供应商密钥 | Fernet 加密存储；主密钥与数据库同机，防数据库泄露，不防本机文件系统攻击者 |
+| 供应商密钥 | Fernet 加密存储，浏览器与 API 响应只看到掩码；主密钥与数据库同机，防数据库泄露，不防本机文件系统攻击者 |
+| 主密钥 | `DEAIIFY_SECRET_KEY` 或 `.deaiify-secret` / Docker `deaiify-data` 卷；换机器或删卷前先备份，否则旧 key 解不开 |
+| 传输 | 浏览器 → Web → API → 你配置的模型供应商；公网部署必须 HTTPS，否则密钥/原文可能在链路上被截获 |
 | 遥测 | 无 |
-| API 鉴权 | 单 key 只防直连 API，公网部署必须在反向代理层加真实用户认证 |
-| SSRF | 供应商端点默认拒绝内网/回环地址；Ollama 允许 loopback |
+| API 鉴权 | 默认无鉴权，只绑 127.0.0.1；`DEAIIFY_API_KEY` 只防直连 API，公网部署必须在反向代理层加真实用户认证 |
+| 数据库 | Docker 默认口令 `deaiify`，仅适合本机；共享/公网部署必须改强口令，端口保持 127.0.0.1 |
+| SSRF | 供应商端点默认拒绝内网/回环地址；Ollama 允许 loopback，生产需显式放开私网并自行限制出站 |
 
 漏洞报告请走 [SECURITY.md](SECURITY.md)，不要公开提 Issue。
 
@@ -341,6 +382,9 @@ pnpm lint && pnpm test && pnpm build   # 本地一次跑完
 
 **原文会被上传吗？**<br>
 评分不会；改写只会把文本发给你自己配置的模型供应商，不经过本项目的中转服务。
+
+**模型密钥会不会泄露？**<br>
+不会出现在 API 响应、历史记录或前端页面里：服务端用 Fernet 加密后落库，列表只返回 `has_key` 与掩码。它只在调用你配置的上游模型时作为请求头发给该供应商；如果 Web 以公网 HTTP 暴露，浏览器到 Web 这段仍可能被截获，所以请上 HTTPS。能读取本机文件系统或能打开 Web 管理页的人，仍然可以使用/替换这把 key——这是自托管单用户应用的边界，详见 [SECURITY.md](SECURITY.md)。
 
 **能商用吗？**<br>
 代码是 MIT；模型调用受你使用的供应商条款约束。自托管部署请按 [SECURITY.md](SECURITY.md) 做好鉴权与限流。

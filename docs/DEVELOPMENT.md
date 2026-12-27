@@ -262,7 +262,7 @@ docker info        # 可选：不通则只用 lite 模式
 | 模式 | 存储 | 适用 | 启动方式 |
 |---|---|---|---|
 | **standard（开发默认）** | PostgreSQL 15 + Redis 7（Docker 本地镜像） | 日常开发、团队部署（PG 持久化） | `docker compose -p deaiify up -d db redis` |
-| **lite（备选）** | SQLite（`./data/deaiify.db`）+ 进程内队列 | 无 Docker 的零配置演示、CI 单测、单机分发 | 什么都不用起 |
+| **lite（备选）** | SQLite（`./deaiify.db`）+ 进程内队列 | 无 Docker 的零配置演示、CI 单测、单机分发 | 什么都不用起 |
 
 - 选型理由：用户原始设想即 FastAPI + PostgreSQL + Redis，且经 v0.2 实测本机 Docker 内**镜像已备齐**（`postgres:15-alpine`、`redis:7-alpine`），标准栈零拉取可用；
 - compose 镜像 **pin 到本地已有 tag**，规避 Docker Hub 连通问题（§2.3 C）；Hub 可达时可自行升级 tag；
@@ -890,7 +890,7 @@ event: done     data: {"versions":2,"elapsed_ms":8421}
 
 - **默认**：自托管单用户、`API_KEY` 未设置 → 不鉴权（方便本地/内网）；
 - 设置 `DEAIIFY_API_KEY` 后：所有 `/api/*`（除 `/health`）要求 `Authorization: Bearer <key>`；
-- **Web 端怎么带上这把 key**：`apps/web/proxy.ts`（Next 16 起 `middleware` 改名 `proxy`）在服务端给 `/api/*` 补 `Authorization`，浏览器端不接触 key。前提是 web 进程也拿到 `DEAIIFY_API_KEY`——`pnpm dev` 时同处一个 `.env` 自然满足，Docker 下由 `docker-compose.yml` 的 `web.environment` 透传。
+- **Web 端怎么带上这把 key**：`apps/web/proxy.ts`（Next 16 起 `middleware` 改名 `proxy`）在服务端给 `/api/*` 补 `Authorization`，浏览器端不接触 key。前提是 web 进程也拿到 `DEAIIFY_API_KEY`——注意 Next 只加载 `apps/web` 下的 `.env*`，根 `.env` 只被 API 读取；本地开发要把它同时写进 `apps/web/.env.local`（或 export），Docker 下由 `docker-compose.yml` 的 `web.environment` 透传。
   漏配这一环的后果是「一开鉴权，网页全线 401」，而 CLI 与直连仍然正常，很难联想到是代理层少了头；
 - 限流：当前为**进程内滑动窗口**，按 IP + key 双维度，默认 60 req/min；多实例部署时各自计数，需要全局限流请放在反向代理/网关层；
   经 Web 代理访问时，后端看到的 IP 恒为 web 容器/进程的地址，同一把 key 共用一个桶；要按真实客户端 IP 限流需在网关层做；
@@ -1265,7 +1265,7 @@ pnpm --filter web dev        # http://localhost:3000，/api 经 rewrites 代理�
 ```
 
 **零配置路径（无 Docker，lite 模式）**：跳过步骤 1–2，`.env` 改用
-`DEAIIFY_DATABASE_URL=sqlite+aiosqlite:///./data/deaiify.db`、`DEAIIFY_REDIS_URL` 留空，其余命令相同（评分功能完整可用，仅限流退化为进程内、单 worker）。
+`DEAIIFY_DATABASE_URL=sqlite+aiosqlite:///./deaiify.db`、`DEAIIFY_REDIS_URL` 留空，其余命令相同（评分功能完整可用，仅限流退化为进程内、单 worker）。SQLite 文件落在仓库根，已在 `.gitignore` 的 `*.db` 里，不需要先建 `data/` 目录。
 
 `next.config.ts` 配 `rewrites: [{ source: '/api/:path*', destination: 'http://127.0.0.1:8000/api/:path*' }]`，前端零 CORS。
 目标地址由 `API_PROXY_TARGET` 决定，且**在构建期求值**（Docker 镜像里必须用 build arg 传，见 §12.4）。
@@ -1322,7 +1322,7 @@ DEAIIFY_PORT=8000
 DEAIIFY_DATABASE_URL=postgresql+asyncpg://deaiify:deaiify@127.0.0.1:5433/deaiify
 DEAIIFY_REDIS_URL=redis://127.0.0.1:6380/0   # 标准栈健康检查；当前不承载限流/队列
 # —— lite 备选（无 Docker，见 §12.1 零配置路径）——
-# DEAIIFY_DATABASE_URL=sqlite+aiosqlite:///./data/deaiify.db
+# DEAIIFY_DATABASE_URL=sqlite+aiosqlite:///./deaiify.db
 # DEAIIFY_REDIS_URL=                 # 空 = 不检查 Redis
 DEAIIFY_API_KEY=                   # 空 = 不鉴权
 DEAIIFY_RATE_LIMIT_PER_MIN=60

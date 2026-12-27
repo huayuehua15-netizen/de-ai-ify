@@ -32,6 +32,19 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  async headers() {
+    // 自托管单用户应用默认没有登录态，点击劫持是最现实的一类 UI 攻击：
+    // 禁止被 iframe 嵌入，并关掉不需要的浏览器能力。CSP 只加 frame-ancestors，
+    // 不引入 nonce（Next 的 inline 脚本需要更复杂的 CSP，收益不成比例）。
+    const securityHeaders = [
+      { key: "X-Frame-Options", value: "DENY" },
+      { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'" },
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+      { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+    ];
+    return [{ source: "/(.*)", headers: securityHeaders }];
+  },
 };
 
 export default nextConfig;

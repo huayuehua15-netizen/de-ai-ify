@@ -11,6 +11,19 @@
   真实模型改写对比、FAQ、Roadmap 与克制的 Star 引导；工作台 / Diff / 架构图
   全部换成当前生产界面（架构图同步 909 条词库）。英文 README 与中文结构对齐。
 
+### 修复 / 安全（2026-12-27）
+
+- **Docker 环境变量透传补齐**：`docker-compose.yml` 现在把 Anthropic base URL、Ollama base URL、
+  `ALLOW_PRIVATE_ENDPOINTS`、限流、字数上限、批量并发、改写超时、历史清理周期、默认 provider
+  等传给 api；新增 `host.docker.internal:host-gateway`，方便 Linux 上连宿主机 Ollama
+- **本地 lite 模式文档修正**：SQLite 路径改为仓库根 `./deaiify.db`（原 `./data/` 未创建会直接
+  “unable to open database file”）；README 补 `.env` 复制、lite 两行配置、API key 在
+  `apps/web/.env.local` 的说明
+- **API key 常量时间比较**：`main.py` 的 Bearer 校验改用 `hmac.compare_digest`，避免时间侧信道
+- **Web 安全响应头**：`X-Frame-Options: DENY`、`CSP frame-ancestors 'none'`、`nosniff`、
+  `Referrer-Policy`、`Permissions-Policy`，降低点击劫持/嗅探面
+- **安全文档补齐**：`optin` 原文明文落库、主密钥备份/换机、HTTPS 传输边界、Docker 默认数据库口令
+
 ### 新增（2026-12-14）
 
 - **内置词库可只读浏览**：`GET /api/v1/lexicons/builtin` 除 `total` / `disabled` 外新增 `groups`

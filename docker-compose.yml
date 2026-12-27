@@ -78,7 +78,25 @@ services:
       DEAIIFY_OPENAI_API_KEY: ${DEAIIFY_OPENAI_API_KEY:-}
       DEAIIFY_OPENAI_BASE_URL: ${DEAIIFY_OPENAI_BASE_URL:-}
       DEAIIFY_ANTHROPIC_API_KEY: ${DEAIIFY_ANTHROPIC_API_KEY:-}
+      DEAIIFY_ANTHROPIC_BASE_URL: ${DEAIIFY_ANTHROPIC_BASE_URL:-}
+      # Ollama 在宿主机时，容器内应改成 http://host.docker.internal:11434，
+      # 并按需打开 DEAIIFY_ALLOW_PRIVATE_ENDPOINTS（见 README「安装后的功能差异」）。
+      DEAIIFY_OLLAMA_BASE_URL: ${DEAIIFY_OLLAMA_BASE_URL:-http://127.0.0.1:11434}
+      DEAIIFY_DEFAULT_PROVIDER: ${DEAIIFY_DEFAULT_PROVIDER:-openai}
       DEAIIFY_DEFAULT_MODEL: ${DEAIIFY_DEFAULT_MODEL:-}
+      # —— 引擎/限流/批量：与本地开发保持同一套可调参数 ——
+      DEAIIFY_RATE_LIMIT_PER_MIN: ${DEAIIFY_RATE_LIMIT_PER_MIN:-60}
+      DEAIIFY_MAX_TEXT_CHARS: ${DEAIIFY_MAX_TEXT_CHARS:-20000}
+      DEAIIFY_BATCH_CONCURRENCY: ${DEAIIFY_BATCH_CONCURRENCY:-3}
+      DEAIIFY_REWRITE_TIMEOUT_S: ${DEAIIFY_REWRITE_TIMEOUT_S:-120}
+      DEAIIFY_HISTORY_PURGE_INTERVAL_S: ${DEAIIFY_HISTORY_PURGE_INTERVAL_S:-3600}
+      # 留空 = 默认不限制 TTL；不要写成空字符串（pydantic 不接受空 int）。
+      # 需要 TTL 时在 compose override 或 .env 里显式设为整数，例如 30。
+      # DEAIIFY_HISTORY_TTL_DAYS: 30
+      # 自建内网模型网关/Ollama 宿主机访问时显式设为 1（默认拒绝私网）。
+      DEAIIFY_ALLOW_PRIVATE_ENDPOINTS: ${DEAIIFY_ALLOW_PRIVATE_ENDPOINTS:-0}
+      # 自定义权重文件需要把文件挂进容器，再把这里改成容器内路径。
+      DEAIIFY_WEIGHTS_FILE: ${DEAIIFY_WEIGHTS_FILE:-}
       # OpenAPI 文档页：默认关闭（/docs 404）。只在受信网络里临时打开排障。
       DEAIIFY_API_DOCS: ${DEAIIFY_API_DOCS:-0}
       # 密钥加密主密钥：留空则容器内自动生成并落盘到 deaiify-data 卷
@@ -88,6 +106,10 @@ services:
       DEAIIFY_SECRET_FILE: ${DEAIIFY_SECRET_FILE:-/app/data/.deaiify-secret}
     ports:
       - "127.0.0.1:8000:8000"
+    # Linux 上也能用 host.docker.internal 访问宿主机 Ollama（配合
+    # DEAIIFY_OLLAMA_BASE_URL 与 DEAIIFY_ALLOW_PRIVATE_ENDPOINTS=1）
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db:
         condition: service_healthy

@@ -1,6 +1,7 @@
 """FastAPI 应用工厂（接口设计见 docs/DEVELOPMENT.md §7）。"""
 
 import asyncio
+import hmac
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -120,7 +121,8 @@ def create_app() -> FastAPI:
             # 1) 可选 API key 鉴权（DEAIIFY_API_KEY 未设置则不鉴权）
             if settings.api_key:
                 auth = request.headers.get("authorization", "")
-                if auth != f"Bearer {settings.api_key}":
+                # 常量时间比较，避免通过响应时间逐字节猜 key
+                if not hmac.compare_digest(auth, f"Bearer {settings.api_key}"):
                     return error_response(request, "unauthorized", "缺少或无效的 API Key", 401)
             # 2) 限流：IP + 所提供 key 双维度（docs §7.5）
             host = request.client.host if request.client else "unknown"

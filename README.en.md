@@ -162,6 +162,8 @@ Stack: Next.js 16 / React 19 / TypeScript / Tailwind CSS 4; FastAPI / SQLAlchemy
 
 ### Option 1: Docker (nothing to install locally)
 
+> Requires Docker Engine/Desktop with Compose v2. Docker Desktop covers Windows and macOS.
+
 **Prebuilt images (fastest)**
 
 ```bash
@@ -184,6 +186,9 @@ Open <http://localhost:3000>.
 > **Public deployments**: `DEAIIFY_API_KEY` only protects direct API access; the web proxy injects it for the browser, so a single key is not user authentication. Put real auth and IP limits in front of it. See [SECURITY.md](SECURITY.md).
 
 Images live in GHCR as `ghcr.io/huayuehua15-netizen/de-ai-ify-api` and `-web`, for amd64 and arm64.
+If `pull` returns `unauthorized`, the packages are not public or you are not logged in: make both packages public in the repo's Packages page, or `docker login ghcr.io`, or use the `--build` path above.
+
+> **Change the database password in production**: the compose default `DEAIIFY_POSTGRES_PASSWORD=deaiify` is for a local machine only. Use a strong value for shared/public hosts; URL-encode special characters or override `DEAIIFY_DATABASE_URL` directly.
 
 ### Option 2: Local development
 
@@ -191,9 +196,35 @@ Requirements: Node ≥ 20.9, [pnpm](https://pnpm.io), [uv](https://docs.astral.s
 
 ```bash
 pnpm install
+cp .env.example .env            # Windows: Copy-Item .env.example .env
 docker compose up -d db redis   # skip for lite mode (SQLite)
 pnpm dev                        # API on :8000 and web on :3000
 ```
+
+**No Docker (SQLite lite mode)**: uncomment these two lines in `.env`; no `data/` directory is needed:
+
+```dotenv
+DEAIIFY_DATABASE_URL=sqlite+aiosqlite:///./deaiify.db
+DEAIIFY_REDIS_URL=
+```
+
+The SQLite file lands in the repo root (gitignored); scoring is complete, while rate limiting and the batch queue become in-process and single-worker.
+
+> **If you enable `DEAIIFY_API_KEY` locally**: the root `.env` is read by the API, but Next only loads `.env*` under `apps/web`. Put the same variable in `apps/web/.env.local` (or export it), otherwise the web proxy sends no auth header and the browser gets 401. Docker injects it into both api and web automatically.
+
+### Feature parity
+
+Same code and same scoring engine; the installation method does not change scores. Only runtime configuration differs:
+
+| Item | Docker full stack | Local source |
+|---|---|---|
+| Storage | PostgreSQL 15 + Redis 7 | Same standard stack; SQLite + in-process queue without Docker |
+| `DEAIIFY_ENV` | `prod`: SSRF rejects private/loopback by default | `dev`: loopback allowed for local vLLM / fake upstream |
+| Code version | `latest` = latest CI build of main; use `--build` for the current tree | Always the working tree |
+| Rewriting | Depends on the provider configured in Settings | Same; scoring needs no model in either case |
+| Tuning | Common env vars are passed through; custom weights need a bind mount | Edit `.env` / `deaiify.toml` directly |
+
+> Host Ollama from Docker: set `DEAIIFY_OLLAMA_BASE_URL=http://host.docker.internal:11434` and `DEAIIFY_ALLOW_PRIVATE_ENDPOINTS=1` (prod rejects private addresses by default; this is deliberate SSRF protection). The compose file already maps `host-gateway` on Linux.
 
 ```bash
 pnpm check:env
@@ -242,12 +273,15 @@ Custom lexicons work the same way everywhere: the “lexicon” chips in the web
 | Data | Default |
 |---|---|
 | Scoring | local rule engine; no network, no model call |
-| Source text | not stored; history keeps hash, length and scores |
+| Source text | not stored; history keeps hash, length and scores. In `optin` mode with explicit consent, the text is stored **in plaintext** |
 | Batch bodies | process memory only; lost on restart (progress and scores remain) |
-| Provider keys | Fernet-encrypted; the master key lives on the same host, so this protects against DB leaks, not a compromised filesystem |
+| Provider keys | Fernet-encrypted; the browser/API only see a mask. The master key lives on the same host, so this protects against DB leaks, not a compromised filesystem |
+| Master key | `DEAIIFY_SECRET_KEY` or `.deaiify-secret` / the Docker `deaiify-data` volume; back it up before moving hosts or deleting the volume, or existing keys become undecryptable |
+| Transit | Browser → web → API → your provider; use HTTPS in public deployments or keys/text can be intercepted |
 | Telemetry | none |
-| API auth | a single key only protects direct API access; put real auth in front for public deployments |
-| SSRF | provider endpoints reject private/loopback addresses by default; Ollama may use loopback |
+| API auth | No auth by default, bound to 127.0.0.1; `DEAIIFY_API_KEY` only protects direct API access — put real auth in front for public deployments |
+| Database | Compose default password `deaiify` is local-only; change it for shared/public hosts and keep ports on 127.0.0.1 |
+| SSRF | provider endpoints reject private/loopback by default; Ollama may use loopback; prod needs an explicit opt-in for private networks |
 
 Please report vulnerabilities through [SECURITY.md](SECURITY.md), not a public issue.
 
@@ -301,6 +335,9 @@ Rules are explainable, fast, offline and reproducible. LLM judging adds cost, la
 
 **Is my text uploaded?**<br>
 Scoring never uploads it. Rewriting sends it only to the provider you configure, not through a de-ai-ify relay.
+
+**Can the model key leak?**<br>
+It is never returned by the API, history or frontend: it is Fernet-encrypted at rest and list responses contain only `has_key` and a mask. It is sent only to the provider you configure. If the web UI is exposed over plain HTTP, the browser-to-web leg can still be intercepted, so use HTTPS. Anyone who can read the host filesystem or open the web admin page can still use or replace the key — that is the boundary of a single-user self-hosted app; see [SECURITY.md](SECURITY.md).
 
 **Can I use it commercially?**<br>
 The code is MIT; model usage is governed by your provider’s terms. Secure self-hosted deployments per [SECURITY.md](SECURITY.md).
