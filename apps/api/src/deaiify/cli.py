@@ -24,7 +24,7 @@ import asyncio
 import json
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Literal
 
 import typer
 
@@ -199,7 +199,7 @@ def analyze(
     strict: Annotated[
         bool, typer.Option("--strict", help="有任何 high severity 命中即以 1 退出")
     ] = False,
-    lang: Annotated[str, typer.Option(help="auto / zh / en")] = "auto",
+    lang: Annotated[Literal["auto", "zh", "en"], typer.Option(help="auto / zh / en")] = "auto",
     top: Annotated[int, typer.Option(help="最多显示多少条 findings")] = 20,
     lexicon: Annotated[
         list[str] | None,
@@ -293,7 +293,7 @@ def rewrite(
         ),
     ] = "natural",
     versions: Annotated[
-        int, typer.Option("--versions", "-n", help="生成几个版本（同风格重复采样）")
+        int, typer.Option("--versions", "-n", min=1, max=10, help="生成几个版本（同风格重复采样）")
     ] = 1,
     stream: Annotated[bool, typer.Option("--stream", help="流式输出（打字机效果）")] = False,
     out: Annotated[
@@ -315,6 +315,14 @@ def rewrite(
     from deaiify.services.rewrite import rewrite_one
 
     text = _read_text(path)
+    settings = get_settings()
+    if len(text) > settings.max_text_chars:
+        typer.secho(
+            f"文本超过 {settings.max_text_chars} 字上限（可通过 DEAIIFY_MAX_TEXT_CHARS 调整）",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(EXIT_CONFIG)
     st = _resolve_style(style)
     if st is None:
         typer.secho(
@@ -325,7 +333,6 @@ def rewrite(
         )
         raise typer.Exit(EXIT_CONFIG)
 
-    settings = get_settings()
     model_name = model or settings.default_model
     if not model_name:
         typer.secho(
@@ -428,7 +435,7 @@ def batch(
     directory: Annotated[Path, typer.Argument(help="输入目录（处理其中 *.txt / *.md）")],
     out: Annotated[Path, typer.Option("--out", "-o", help="输出目录")],
     style: Annotated[str, typer.Option("--style", "-s")] = "natural",
-    concurrency: Annotated[int, typer.Option("--concurrency", "-c")] = 3,
+    concurrency: Annotated[int, typer.Option("--concurrency", "-c", min=1, max=20)] = 3,
     model: Annotated[str | None, typer.Option("--model")] = None,
     provider: Annotated[str | None, typer.Option("--provider")] = None,
     lexicon: Annotated[
@@ -478,6 +485,8 @@ def batch(
         async with sem:
             try:
                 text = p.read_text(encoding="utf-8")
+                if len(text) > settings.max_text_chars:
+                    return (p.name, "fail", f"超过 {settings.max_text_chars} 字上限")
                 before = engine_analyze(text, extra_terms=extra, disabled=disabled)
                 oc = await rewrite_one(
                     text,
@@ -744,6 +753,7 @@ def serve(
         host=host or settings.host,
         port=port or settings.port,
         reload=reload,
+        forwarded_allow_ips=os.environ.get("FORWARDED_ALLOW_IPS", ""),
     )
 
 

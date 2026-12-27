@@ -14,6 +14,7 @@ from deaiify.api.schemas import (
     BatchRequest,
 )
 from deaiify.config import get_settings
+from deaiify.db.models import iso_utc
 from deaiify.db.session import get_session
 from deaiify.services import batch as batch_svc
 from deaiify.services.styles import resolve_style
@@ -73,8 +74,8 @@ def _to_out(job, rows: list[dict]) -> BatchJobOut:
         style=job.style,
         model=job.model,
         error=job.error,
-        created_at=job.created_at.isoformat() if job.created_at else None,
-        updated_at=job.updated_at.isoformat() if job.updated_at else None,
+        created_at=iso_utc(job.created_at),
+        updated_at=iso_utc(job.updated_at),
         items=items,
     )
 

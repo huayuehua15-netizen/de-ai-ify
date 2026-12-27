@@ -24,6 +24,9 @@ DETECTORS: list[tuple[str, str, bool, Detector]] = [
     ("nominalization", "名词化倾向", False, nominalization.detect),
     ("repetition", "结构重复", False, repetition.detect),
     ("template", "模板句式", False, template.detect),
-    ("vagueness", "空泛度（信息不足）", True, vagueness.detect),
-    ("personal", "个性化信号", True, personal.detect),
+    # 反向维度：分数衡量的是「AI 味风险」而非人味本身——
+    # 「个性化信号缺失度」比「个性化信号」更不容易让人把 100 分误读成“人味十足”。
+    # 名字仍保留 e2e 断言的子串「空泛度」「个性化信号」。
+    ("vagueness", "空泛度（具体信息不足）", True, vagueness.detect),
+    ("personal", "个性化信号缺失度", True, personal.detect),
 ]

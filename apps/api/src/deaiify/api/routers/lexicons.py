@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from deaiify.api.errors import ApiError
+from deaiify.db.models import iso_utc
 from deaiify.db.session import get_session
 from deaiify.engine.lexicon import built_in_count, built_in_groups
 from deaiify.services import lexicons as svc
@@ -99,8 +100,8 @@ def _out(lex) -> LexiconOut:  # noqa: ANN001 - SQLAlchemy 实例
             )
             for t in sorted(lex.terms, key=lambda x: x.created_at)
         ],
-        created_at=lex.created_at.isoformat() if lex.created_at else None,
-        updated_at=lex.updated_at.isoformat() if lex.updated_at else None,
+        created_at=iso_utc(lex.created_at),
+        updated_at=iso_utc(lex.updated_at),
     )
 
 

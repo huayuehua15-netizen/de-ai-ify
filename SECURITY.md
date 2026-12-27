@@ -56,7 +56,13 @@
 
 - 默认**不鉴权**（自托管单用户场景）
 - 设置 `DEAIIFY_API_KEY` 后，`/api/*`（除 `/health`）要求 `Authorization: Bearer <key>`
-- 限流：默认 60 req/min/IP
+- **单 key 不是用户鉴权**：Web 端 `apps/web/proxy.ts` 会在服务端替浏览器给 `/api/*` 补上这把 key，浏览器不接触它。因此能打开 Web 页面的任何人，都可以通过 `/api/*` 调用全部端点（管理供应商、发起改写消耗模型额度等）。`DEAIIFY_API_KEY` 的作用是**防止绕过 Web 直连 API :8000**，而不是区分用户身份
+- 限流：默认 60 req/min/IP（进程内；经 Web 代理时后端看到的是 Web 进程 IP，共享一个限流桶）
+- **转发头信任**：`deaiify serve` 与 Docker 镜像默认不信任 `X-Forwarded-For`（`forwarded_allow_ips=""`），直连 API 端口无法靠伪造该头绕过限流；若部署在可信反向代理之后，请显式设置 `FORWARDED_ALLOW_IPS`（如 `127.0.0.1` 或反代网段）
+
+### 上游端点校验（SSRF 防护）
+
+`POST /providers/test` 与供应商增删改会校验 `base_url`：仅允许 http/https、禁止 userinfo，并解析全部 IP（含 DNS）拒绝私网/链路本地/保留地址。Ollama 作为本地 provider 始终允许 loopback；`DEAIIFY_ENV != prod` 的本地开发也允许 loopback（本机 vLLM / 假上游），生产（Docker Compose 默认 `prod`）拒绝。自托管内网网关（vLLM / OneAPI 等）需显式设置 `DEAIIFY_ALLOW_PRIVATE_ENDPOINTS=1`，并自行承担出口策略责任。校验不能防御 DNS rebinding 或 HTTP 代理转发，公网部署仍应在网关层限制出站。
 
 ### 提示注入防护
 
@@ -65,7 +71,8 @@
 ### 部署建议
 
 - 默认绑定 `127.0.0.1`，仅本机可访问
-- 若需公网访问，**务必**：设置 `DEAIIFY_API_KEY`、置于 HTTPS 反向代理之后、限制来源 IP
+- 若需公网访问，**务必**：在 HTTPS 反向代理层增加真实用户认证（Basic Auth / OAuth / 登录网关）并限制来源 IP，同时设置 `DEAIIFY_API_KEY` 防止直连 API 端口；**只设 `DEAIIFY_API_KEY` 不足以保护 Web 端口**
+- 生产全栈部署用 `DEAIIFY_POSTGRES_PASSWORD` 覆盖 docker-compose 的默认数据库口令
 - 不要把 `.env` 或 `.deaiify-secret` 提交到仓库
 
 ## 不属于漏洞的情况

@@ -49,6 +49,14 @@ class ProviderTestIn(BaseModel):
     api_key: str | None = None
 
 
+class ProviderTestOverrideIn(BaseModel):
+    """编辑态预检：用表单里未保存的草稿覆盖已存配置（不落库）。"""
+
+    kind: ProviderKind | None = None
+    base_url: str | None = None
+    api_key: str | None = None
+
+
 @router.get("/providers/presets", summary="供应商预设列表")
 async def presets_endpoint() -> list[dict[str, Any]]:
     return list(PRESETS)
@@ -108,9 +116,19 @@ async def default_endpoint(
 
 @router.post("/providers/{cfg_id}/test", summary="实测已保存供应商的连通性")
 async def test_saved_endpoint(
-    cfg_id: str, session: AsyncSession = Depends(get_session)
+    cfg_id: str,
+    body: ProviderTestOverrideIn | None = None,
+    session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     cfg = await svc.get_config(session, cfg_id)
     from deaiify.services import secrets as crypto
 
-    return await svc.test_connection(cfg.kind, cfg.base_url, crypto.decrypt(cfg.api_key_enc or ""))
+    kind = body.kind if body and body.kind else cfg.kind
+    base_url = body.base_url if body and body.base_url is not None else cfg.base_url
+    api_key = (
+        body.api_key
+        if (body and body.api_key is not None)
+        else crypto.decrypt(cfg.api_key_enc or "")
+    )
+    # 编辑态临时预检不落库：不做多余的 Fernet 加密再解密往返
+    return await svc.test_connection(kind, base_url, api_key)

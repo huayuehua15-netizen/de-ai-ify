@@ -4,6 +4,8 @@ SDK（openai/anthropic）在首次解析时才导入——它们的 import 各�
 延迟加载让 CLI/测试的冷启动不吃这笔开销。
 """
 
+from collections import OrderedDict
+
 from deaiify.config import get_settings
 from deaiify.providers.base import BaseProvider, ModelProvider, ProviderError
 
@@ -62,19 +64,59 @@ def known_providers() -> list[str]:
     return ["openai", "anthropic", "ollama"]
 
 
+_DB_INSTANCES: OrderedDict[tuple[str, str, str], BaseProvider] = OrderedDict()
+_MAX_DB_INSTANCES = 32
+
+
+def _schedule_close(instance: BaseProvider) -> None:
+    """尽力关闭被淘汰实例持有的底层 HTTP 客户端，避免连接池/FD 泄漏。
+
+    OpenAI / Anthropic 的底层 `AsyncClient.close()` 是协程；本函数可能在事件循环内
+    也可能在线程池无运行中循环时被调用，两种情况分别调度或同步跑完。
+    """
+    import asyncio
+
+    client = getattr(instance, "_client", None)
+    close = getattr(client, "close", None) if client is not None else None
+    if close is None or not asyncio.iscoroutinefunction(close):
+        return
+
+    async def _do_close() -> None:
+        try:
+            await close()
+        except Exception:  # noqa: BLE001 - 淘汰关闭失败不影响主流程
+            pass
+
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        try:
+            asyncio.run(_do_close())
+        except Exception:  # noqa: BLE001
+            pass
+    else:
+        loop.create_task(_do_close())
+
+
 def build_from_config(kind: str, api_key: str | None, base_url: str | None, settings=None):
     """按 DB 供应商配置构造实例（UI 添加的供应商走这条路径）。
 
-    与 get_provider 的区别：不读 .env 签名、不进全局缓存——每次调用新建，
-    因为 UI 配置可能随时改；HTTP 客户端开销可忽略（每请求一个）。
+    按 (kind, api_key, base_url) 做有界 LRU 缓存：UI 配置改动会换签名自动失效，
+    而同一配置反复请求可复用底层 HTTP 连接池，避免每请求新建 client 造成 FD 泄漏。
     """
     settings = settings or get_settings()
+    key = (kind, api_key or "", base_url or "")
+    cached = _DB_INSTANCES.get(key)
+    if cached is not None:
+        _DB_INSTANCES.move_to_end(key)
+        return cached
     # 用 Settings 的副本承载 DB 值：适配器签名统一，内部逻辑无需改动
     overridden = settings.model_copy(
         update={
             "openai_api_key": api_key if kind == "openai" else settings.openai_api_key,
             "openai_base_url": base_url if kind == "openai" else settings.openai_base_url,
             "anthropic_api_key": api_key if kind == "anthropic" else settings.anthropic_api_key,
+            "anthropic_base_url": base_url if kind == "anthropic" else settings.anthropic_base_url,
             "ollama_base_url": (base_url or settings.ollama_base_url)
             if kind == "ollama"
             else settings.ollama_base_url,
@@ -83,14 +125,20 @@ def build_from_config(kind: str, api_key: str | None, base_url: str | None, sett
     if kind == "openai":
         from deaiify.providers.openai_provider import OpenAIProvider
 
-        return OpenAIProvider(overridden)
-    if kind == "anthropic":
+        instance = OpenAIProvider(overridden)
+    elif kind == "anthropic":
         from deaiify.providers.anthropic_provider import AnthropicProvider
 
-        return AnthropicProvider(overridden)
-    from deaiify.providers.ollama_provider import OllamaProvider
+        instance = AnthropicProvider(overridden)
+    else:
+        from deaiify.providers.ollama_provider import OllamaProvider
 
-    return OllamaProvider(overridden)
+        instance = OllamaProvider(overridden)
+    _DB_INSTANCES[key] = instance
+    while len(_DB_INSTANCES) > _MAX_DB_INSTANCES:
+        _, evicted = _DB_INSTANCES.popitem(last=False)
+        _schedule_close(evicted)
+    return instance
 
 
 def install_instance(provider: ModelProvider) -> None:

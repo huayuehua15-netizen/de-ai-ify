@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from deaiify.api.errors import ApiError
 from deaiify.db.models import DisabledTerm, Lexicon, LexiconTerm
-from deaiify.engine.lexicon import LAYERS, Term
+from deaiify.engine.lexicon import LAYERS, Term, compile_safe_regex
 
 # 引擎层 id（词库 term 归属哪个检测维度）
 VALID_LAYERS = tuple(LAYERS.keys())
@@ -141,10 +141,15 @@ def _term_row(lexicon_id: str, raw: dict[str, Any]) -> LexiconTerm:
         import re
 
         try:
-            re.compile(term)
-        except re.error as exc:
+            compile_safe_regex(term)
+        except (re.error, ValueError) as exc:
             raise ApiError("invalid_term", f"正则不合法：{exc}", 400) from exc
-    weight = float(raw.get("weight", 1.0))
+    try:
+        weight = float(raw.get("weight", 1.0))
+    except (TypeError, ValueError) as exc:
+        raise ApiError("invalid_term", f"weight 非数字：{raw.get('weight')}", 400) from exc
+    if weight != weight or weight in (float("inf"), float("-inf")):
+        raise ApiError("invalid_term", "weight 不能是 NaN 或无穷大", 400)
     if not 0.0 < weight <= 10.0:
         raise ApiError("invalid_term", "weight 须在 (0, 10] 区间", 400)
     return LexiconTerm(

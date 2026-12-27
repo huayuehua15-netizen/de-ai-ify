@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from deaiify.api.errors import ApiError
 from deaiify.config import get_settings
+from deaiify.db.models import iso_utc
 from deaiify.db.session import get_session
 from deaiify.services import history as svc
 
@@ -50,8 +51,8 @@ def _out(row) -> HistoryOut:  # noqa: ANN001 - SQLAlchemy 实例
         text_hash=row.text_hash,
         # 双保险：即便 DB 有值，never 模式也不外发原文
         stored_text=(row.stored_text if get_settings().store == "optin" else None),
-        created_at=row.created_at.isoformat() if row.created_at else None,
-        expires_at=row.expires_at.isoformat() if row.expires_at else None,
+        created_at=iso_utc(row.created_at),
+        expires_at=iso_utc(row.expires_at),
     )
 
 

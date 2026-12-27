@@ -84,4 +84,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request,sys; \
 sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4).status==200 else 1)"
 
-CMD ["uvicorn", "deaiify.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# 默认不信任 X-Forwarded-For（空值），避免直连 API 端口者伪造来源 IP 绕过限流；
+# 若上层有可信反向代理，通过环境变量 FORWARDED_ALLOW_IPS 显式指定信任地址。
+CMD ["uvicorn", "deaiify.main:app", "--host", "0.0.0.0", "--port", "8000", "--forwarded-allow-ips", ""]

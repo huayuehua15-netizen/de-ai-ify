@@ -33,9 +33,12 @@ class OllamaProvider(BaseProvider):
         if isinstance(exc, httpx.ConnectError):
             return ProviderError("model_unavailable", "Ollama 服务未启动（ollama serve）")
         if isinstance(exc, httpx.HTTPStatusError):
-            if exc.response.status_code == 429:
-                return ProviderError("rate_limited", "上游模型限流，请稍后重试")
-            return ProviderError("provider_error", f"Ollama 返回 {exc.response.status_code}")
+            code = exc.response.status_code
+            if code == 429:
+                return ProviderError(
+                    "rate_limited", "上游模型限流，请稍后重试", upstream_status=code
+                )
+            return ProviderError("provider_error", f"Ollama 返回 {code}", upstream_status=code)
         return ProviderError("provider_error", f"Ollama 调用失败：{type(exc).__name__}")
 
     def _payload(self, req: ModelRequest, *, stream: bool) -> dict[str, Any]:

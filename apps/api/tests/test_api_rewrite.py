@@ -333,3 +333,42 @@ def test_rewrite_stream_honours_custom_lexicon(openai_env) -> None:
     plain_score = next(d for e, d in _parse_sse(plain_raw) if e == "score")
     lex_score = next(d for e, d in _parse_sse(lex_raw) if e == "score")
     assert lex_score["after"] > plain_score["after"]
+
+
+def test_forbidden_terms_prioritise_custom_terms() -> None:
+    """内置 cliches+vague 超过 100 条，自定义禁词必须优先进入 prompt。"""
+    from deaiify.engine.lexicon import Term
+    from deaiify.services.rewrite import build_messages, forbidden_terms
+    from deaiify.services.styles import get_style
+
+    custom = ["抓手", "赋能生态"]
+    terms = forbidden_terms("zh", custom)
+    assert len(terms) <= 100
+    assert all(c in terms for c in custom)
+    msgs = build_messages(
+        ORIGINAL,
+        get_style("natural"),
+        "zh",
+        extra_terms=[Term(c, "cliches") for c in custom],
+    )
+    assert all(c in msgs[0]["content"] for c in custom)
+
+
+def test_forbidden_terms_include_terms_present_in_text() -> None:
+    """本文命中的内置禁词不能被 100 条上限挤掉：评分扣了分，prompt 也要提到。"""
+    from deaiify.services.rewrite import forbidden_terms
+
+    text = "推动高质量发展，把各项工作落到实处。"
+    terms = forbidden_terms("zh", None, text)
+    assert "高质量发展" in terms
+    assert "落到实处" in terms
+
+
+def test_gate_anchors_short_acronyms_and_versions() -> None:
+    """2 字母缩写不得漏检；版本号不得被拆成多个数字锚点。"""
+    from deaiify.services.rewrite import evaluate_gate, extract_anchors
+
+    assert {"AI", "API"} <= extract_anchors("AI 与 API 提升效率")
+    assert extract_anchors("增长 3.2.1 倍") == {"3.2.1"}
+    verdict = evaluate_gate("增长 3.2.1 倍", "增长 3.2 倍", 80)
+    assert verdict.status == "fail" and "3.2.1" in (verdict.reason or "")

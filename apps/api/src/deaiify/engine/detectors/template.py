@@ -1,18 +1,27 @@
-"""维度 6：模板句式（template）——固定骨架正则，词库层为正则。
+"""维度 6：模板句式（template）——固定骨架正则 + 自定义模板层短语。
 
-自定义 regex 词条同样落在这个层，`weight` 参与加权计数（§5.6 合并计权）。
+`templates` 是正则层，内置词条全部按正则匹配；但自定义词库允许用户在模板层
+选择 `exact` / `contains`（普通短语），这类词条存放在 `literal["templates"]`，
+这里一并消费，否则加了模板层普通词条却完全不参与计分。
 """
 
-from deaiify.engine.detectors.base import Context, DetectorResult, clamp, finding
-from deaiify.engine.lexicon import find_patterns
+from deaiify.engine.detectors.base import Context, DetectorResult, clamp, finding, saturating
+from deaiify.engine.lexicon import find_literal, find_patterns
 
 
 def detect(ctx: Context) -> DetectorResult:
     pats = ctx.lexicon.patterns.get("templates", [])
-    hits = find_patterns(ctx.text, pats)
-    weighted = sum(term.weight for _, _, term in hits)
+    pat_hits = [(s, e, t.weight) for s, e, t in find_patterns(ctx.text, pats)]
+    lit_hits = [
+        (s, e, t.weight)
+        for s, e, t in find_literal(
+            ctx.text, ctx.lexicon.hit_terms("templates"), casefold=ctx.lang == "en"
+        )
+    ]
+    hits = sorted(pat_hits + lit_hits, key=lambda h: (h[0], h[1]))
+    weighted = sum(w for _, _, w in hits)
     per100 = weighted * ctx.per100
-    score = clamp(per100 * 100)
+    score = clamp(min(saturating(weighted, gain=1.0), per100 * 100))
 
     findings = [
         finding(
@@ -20,11 +29,13 @@ def detect(ctx: Context) -> DetectorResult:
             "template",
             start,
             end,
-            reason=f"模板句式“{ctx.text[start:end]}”，机械感的直接来源",
+            reason=f"模板句式“{ctx.text[start:end]}”，机械感的直接来源（权重 {weight:g}）"
+            if abs(weight - 1.0) > 1e-9
+            else f"模板句式“{ctx.text[start:end]}”，机械感的直接来源",
             suggestion="用自己的话重写：先给结论和事实，去掉固定骨架",
             severity="high",
         )
-        for start, end, _ in hits
+        for start, end, weight in hits
     ]
     count = len(hits)
     if abs(weighted - count) < 1e-9:

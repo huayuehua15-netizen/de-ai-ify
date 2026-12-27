@@ -4,7 +4,7 @@
 加权计数——内置词库全部是 1.0，因此对内置语料的行为等价于「命中条数」。
 """
 
-from deaiify.engine.detectors.base import Context, DetectorResult, clamp, finding
+from deaiify.engine.detectors.base import Context, DetectorResult, clamp, finding, saturating
 from deaiify.engine.lexicon import find_literal
 
 
@@ -13,7 +13,8 @@ def detect(ctx: Context) -> DetectorResult:
     hits = find_literal(ctx.text, terms, casefold=ctx.lang == "en")
     weighted = sum(term.weight for _, _, term in hits)
     per100 = weighted * ctx.per100
-    score = clamp(per100 * 62)
+    # 短文本单次命中不再直接打满：与「命中处数」饱和曲线取小值
+    score = clamp(min(saturating(weighted, gain=1.2), per100 * 62))
 
     findings = [
         finding(

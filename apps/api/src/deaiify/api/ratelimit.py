@@ -15,9 +15,17 @@ class SlidingWindowLimiter:
         self.per_minute = max(1, per_minute)
         self._hits: dict[str, deque[float]] = defaultdict(deque)
         self._last_prune: dict[str, float] = {}
+        self._last_gc = time.monotonic()
 
     def allow(self, key: str) -> bool:
         now = time.monotonic()
+        # 周期性回收长期不活跃 IP 的计数桶，避免 _hits 随唯一 IP 数无限增长
+        if now - self._last_gc > 300.0:
+            self._last_gc = now
+            cutoff = now - 120.0
+            for stale in [k for k, ts in self._last_prune.items() if ts < cutoff]:
+                self._hits.pop(stale, None)
+                self._last_prune.pop(stale, None)
         window = self._hits[key]
         # 惰性清理：每 10 秒对该 key 做一次完整裁剪
         if now - self._last_prune.get(key, 0.0) > 10.0:

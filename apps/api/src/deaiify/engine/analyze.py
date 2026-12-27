@@ -154,9 +154,14 @@ def analyze(
     dimensions: list[DimensionScore] = []
     all_findings: list[Finding] = []
     total = 0.0
+    # 短片段（<60 字）且文体未识别时，反向维度（缺具体信息/缺人味）的 100 分
+    # 只是「样本太短」的假象；按长度折减，避免一句话就被判成强 AI 味。
+    short_factor = min(1.0, chars / 60.0) if register == "unknown" else 1.0
     for dim_id, name, inverted, detector in DETECTORS:
         result = detector(ctx)
         score = clamp(result.score)
+        if short_factor < 1.0 and dim_id in {"vagueness", "personal"}:
+            score = clamp(score * short_factor)
         total += weights.get(dim_id, 0.0) * score
         dimensions.append(
             DimensionScore(

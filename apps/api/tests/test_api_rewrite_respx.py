@@ -75,6 +75,16 @@ def test_respx_ollama_500_to_502(ollama_env: TestClient) -> None:
 
 
 @respx.mock
+def test_respx_ollama_400_no_retry(ollama_env: TestClient) -> None:
+    """上游 4xx 不可恢复，不得放大为 3 次重试。"""
+    respx.post(OLLAMA_URL).mock(return_value=httpx.Response(400, json={"error": "bad model"}))
+    resp = ollama_env.post("/api/v1/rewrite", json=_payload())
+    assert resp.status_code == 502
+    assert resp.json()["error"]["code"] == "provider_error"
+    assert respx.calls.call_count == 1
+
+
+@respx.mock
 def test_respx_ollama_success(ollama_env: TestClient) -> None:
     respx.post(OLLAMA_URL).mock(
         return_value=httpx.Response(

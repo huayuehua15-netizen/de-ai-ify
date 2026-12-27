@@ -64,8 +64,26 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError):
         first = exc.errors()[0] if exc.errors() else {}
-        loc = ".".join(str(x) for x in first.get("loc", ()))
-        msg = f"{loc}: {first.get('msg', '参数不合法')}" if loc else "参数不合法"
+        raw_loc = [str(x) for x in first.get("loc", ()) if x not in ("body", "query", "path")]
+        # 去掉 body.0.text 这类下标噪音，只保留字段路径
+        loc = ".".join(x for x in raw_loc if not x.isdigit())
+        raw_msg = str(first.get("msg", "参数不合法"))
+        # Pydantic 英文 msg 对用户不友好（如 "List should have at most 6 items..."），
+        # 给出可读中文提示并保留原信息便于排查
+        low = raw_msg.lower()
+        if "at most" in low:
+            friendly = "数量超过上限"
+        elif "at least" in low or "too short" in low or "empty" in low:
+            friendly = "内容不能为空或长度不足"
+        elif "input should be" in low and "valid" in low:
+            friendly = "输入格式不正确"
+        elif "field required" in low or "missing" in low:
+            friendly = "缺少必填字段"
+        else:
+            friendly = raw_msg
+        msg = f"{loc}：{friendly}" if loc else friendly
+        if friendly != raw_msg:
+            msg = f"{msg}（{raw_msg}）"
         return error_response(request, "validation_error", msg, 422)
 
     @app.exception_handler(StarletteHTTPException)

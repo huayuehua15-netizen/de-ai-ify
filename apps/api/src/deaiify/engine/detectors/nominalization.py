@@ -2,7 +2,7 @@
 
 import re
 
-from deaiify.engine.detectors.base import Context, DetectorResult, clamp, finding
+from deaiify.engine.detectors.base import Context, DetectorResult, clamp, finding, saturating
 
 # 「进行/开展……+ 名词」骨架：动作本可直接用动词说
 _ZH_PAT = re.compile(
@@ -72,7 +72,8 @@ def detect(ctx: Context) -> DetectorResult:
 
     spans.sort(key=lambda s: s[0])
     ratio = len(spans) / max(ctx.n_sentences, 1)
-    score = clamp((ratio - _BASELINE) / (_SATURATION - _BASELINE) * 100)
+    density_score = clamp((ratio - _BASELINE) / (_SATURATION - _BASELINE) * 100)
+    score = clamp(min(saturating(len(spans), gain=1.05), density_score))
 
     for start, end, matched in spans:
         if ctx.lang == "zh":

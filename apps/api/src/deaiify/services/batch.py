@@ -16,6 +16,7 @@
 import asyncio
 import hashlib
 import uuid
+from contextlib import suppress
 from typing import Any
 
 from sqlalchemy import select
@@ -93,14 +94,24 @@ async def _save_results(job_id: str) -> None:
     if rows is None:
         return
     payload = [{k: v for k, v in row.items() if k != "text"} for row in rows]
-    async with get_session_factory()() as session:
-        job = await session.get(BatchJob, job_id)
-        if job is None:
-            return
-        job.results_json = json.dumps(payload, ensure_ascii=False)
-        job.done = sum(1 for r in rows if r["status"] == "ok")
-        job.failed = sum(1 for r in rows if r["status"] == "failed")
-        await session.commit()
+    try:
+        async with get_session_factory()() as session:
+            job = await session.get(BatchJob, job_id)
+            if job is None:
+                return
+            job.results_json = json.dumps(payload, ensure_ascii=False)
+            job.done = sum(1 for r in rows if r["status"] == "ok")
+            job.failed = sum(1 for r in rows if r["status"] == "failed")
+            await session.commit()
+    except Exception as exc:  # noqa: BLE001 - 进度落库失败不得中断整批
+        print(f"[deaiify] batch progress save skipped: {type(exc).__name__}: {exc}")
+
+
+async def _periodic_save(job_id: str) -> None:
+    """单协程节流落库：避免 50 条并发各自新建会话写同一行造成锁竞争。"""
+    while True:
+        await asyncio.sleep(0.5)
+        await _save_results(job_id)
 
 
 async def _set_status(
@@ -270,7 +281,9 @@ async def _run_job(
         async with sem:
             row["status"] = "running"
             try:
-                before = analyze(item.text, extra_terms=extra_terms, disabled=disabled)
+                before = await asyncio.to_thread(
+                    analyze, item.text, extra_terms=extra_terms, disabled=disabled
+                )
                 outcome = await rewrite_one(
                     item.text,
                     style,
@@ -306,13 +319,14 @@ async def _run_job(
                 row.update(status="failed", error=f"{exc.code}: {exc.message}")
             except Exception as exc:  # noqa: BLE001 - 单条失败不得中断整批
                 row.update(status="failed", error=f"{type(exc).__name__}: {exc}")
-            finally:
-                # 每条出结果就落库：刷新页面立刻看到真实进度
-                await _save_results(job_id)
 
+    saver = asyncio.create_task(_periodic_save(job_id))
     try:
         await asyncio.gather(*(_one(i) for i in order))
     finally:
+        saver.cancel()
+        with suppress(asyncio.CancelledError):
+            await saver
         _RUNNING.discard(job_id)
 
     failed = sum(1 for r in rows if r["status"] == "failed")

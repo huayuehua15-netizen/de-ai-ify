@@ -1,5 +1,6 @@
 """供应商配置测试（M4 扩展）：CRUD、密钥加密、连通性预检、默认切换。"""
 
+import pytest
 from fastapi.testclient import TestClient
 
 from conftest import run_async
@@ -330,3 +331,62 @@ def _tmp() -> "object":
     path = Path(__file__).parent / "_tmpdata" / "secrets" / f"{time.time_ns()}"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+# ------------------------------------------------------------
+# SSRF 防护与编辑态草稿预检
+# ------------------------------------------------------------
+
+
+def test_ssrf_blocked_on_probe_and_config(db_client: TestClient) -> None:
+    """内网/元数据/非 http 端点不得被服务端探测，也不得保存进供应商配置。"""
+    from deaiify.services import providers as svc
+
+    bad_urls = [
+        "http://169.254.169.254/latest/meta-data",
+        "http://10.0.0.1/v1",
+        "http://192.168.1.10/v1",
+        "http://172.16.0.1/v1",
+        "file:///etc/passwd",
+        "http://user:pass@api.example.com/v1",
+        "https://api.example.com:99999/v1",
+    ]
+    for url in bad_urls:
+        r = db_client.post("/api/v1/providers/test", json={"kind": "openai", "base_url": url})
+        assert r.status_code == 200
+        assert r.json()["ok"] is False and r.json()["models"] == []
+        c = db_client.post(
+            "/api/v1/providers", json={"name": "x", "kind": "openai", "base_url": url}
+        )
+        assert c.status_code == 400, f"{url} 应被拒绝"
+
+    assert svc.validate_endpoint("https://api.openai.com/v1", "openai") is None
+    assert svc.validate_endpoint("http://127.0.0.1:11434", "ollama") is None
+    assert svc.validate_endpoint("http://169.254.169.254", "ollama") is not None
+
+
+def test_ssrf_blocks_loopback_in_prod(monkeypatch: pytest.MonkeyPatch) -> None:
+    """生产环境（DEAIIFY_ENV=prod）连 loopback 也拒绝；Ollama 是例外。"""
+    from deaiify.config import get_settings
+    from deaiify.services import providers as svc
+
+    monkeypatch.setenv("DEAIIFY_ENV", "prod")
+    get_settings.cache_clear()
+    assert svc.validate_endpoint("http://127.0.0.1:8001/v1", "openai") is not None
+    assert svc.validate_endpoint("http://127.0.0.1:11434", "ollama") is None
+
+
+def test_edit_probe_accepts_draft_override(db_client: TestClient) -> None:
+    """编辑态预检必须使用表单草稿，而不是已存配置。"""
+    cfg = _create(db_client)
+    resp = db_client.post(
+        f"/api/v1/providers/{cfg['id']}/test",
+        json={"base_url": "http://169.254.169.254/latest/meta-data"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is False
+    assert "禁止探测内网" in resp.json()["error"]
+    # 草稿未覆盖时仍使用已存配置（公网地址，校验放行，可能因无网络返回连接失败）
+    resp2 = db_client.post(f"/api/v1/providers/{cfg['id']}/test")
+    assert resp2.status_code == 200
+    assert "禁止探测内网" not in (resp2.json()["error"] or "")

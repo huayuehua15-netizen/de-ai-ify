@@ -7,6 +7,7 @@
 - fail 时注入失败原因自动重试 1 次，仍失败则标记 fail（客户端默认折叠）。
 """
 
+import asyncio
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -22,10 +23,39 @@ _PROMPT_DIR = Path(__file__).resolve().parents[1] / "prompts" / "rewrite"
 _SYSTEM_TMPL = (_PROMPT_DIR / "system.txt").read_text(encoding="utf-8")
 _USER_TMPL = (_PROMPT_DIR / "user.txt").read_text(encoding="utf-8")
 
-_NUM_RE = re.compile(r"\d+(?:\.\d+)?")
-_PROPER_RE = re.compile(r"\b[A-Z][a-zA-Z]{2,}\b")
+# 完整数字串（含 3.2.1 这类版本号，避免拆成 3.2 与 1 造成误判）
+# 边界只用 ASCII 字母数字与点：中文是 \w，用 \w 会把「2024年」「增长了35%」全漏掉
+_NUM_RE = re.compile(r"(?<![0-9A-Za-z.])\d+(?:\.\d+)*(?![0-9A-Za-z.])")
+# 含 2 字母缩写（AI / API / GDP 都是真实事实锚点），中文紧邻时也能识别
+_PROPER_RE = re.compile(r"(?<![A-Za-z])[A-Z][A-Za-z]{1,}(?![A-Za-z])")
 # 句首常见大写词不算事实锚点（与 vagueness 检测器保持同一词表口径）
 _EN_STOP = {
+    "i",
+    "we",
+    "he",
+    "me",
+    "my",
+    "in",
+    "to",
+    "on",
+    "as",
+    "at",
+    "by",
+    "of",
+    "or",
+    "if",
+    "is",
+    "it",
+    "an",
+    "do",
+    "go",
+    "no",
+    "so",
+    "up",
+    "us",
+    "be",
+    "am",
+    "vs",
     "the",
     "this",
     "that",
@@ -100,17 +130,32 @@ class RewriteOutcome:
     gate_reason: str | None = None
 
 
-def forbidden_terms(lang: str, extra: list[str] | None = None) -> list[str]:
-    """禁词清单：内置套话/空泛词 + 用户禁用词，按上限截断（docs §6.2）。"""
+def forbidden_terms(lang: str, extra: list[str] | None = None, text: str = "") -> list[str]:
+    """禁词清单：内置套话/空泛词 + 用户禁用词，按上限截断（docs §6.2）。
+
+    截断顺序：用户禁词 → **本文实际命中的内置禁词** → 其余内置词。
+    只按词库顺序取前 100 条会把「落到实处」「高质量发展」这类排在后面的
+    命中词漏掉：评分扣了分，改写 prompt 却没告诉模型别写，模型自然照抄。
+    """
     from deaiify.engine.lexicon import build_lexicon
 
     ls = build_lexicon(lang)
-    terms = [t.text for t in ls.hit_terms("cliches")]
-    terms += [t.text for t in ls.hit_terms("vague")]
-    terms += extra or []
+    builtin = [t.text for t in ls.hit_terms("cliches")]
+    builtin += [t.text for t in ls.hit_terms("vague")]
+    hay = text.lower() if lang == "en" else text
+    matched = [t for t in builtin if t and (t.lower() if lang == "en" else t) in hay]
     seen: set[str] = set()
-    unique = [t for t in terms if not (t in seen or seen.add(t))]
-    return unique[:_MAX_FORBIDDEN]
+    unique: list[str] = []
+    # 自定义禁词必须优先：内置 cliches+vague 中文 502 条、英文 192 条，
+    # 若先拼内置再截断到 _MAX_FORBIDDEN，用户词条将 100% 被丢掉。
+    for t in [*(extra or []), *matched, *builtin]:
+        if t in seen:
+            continue
+        seen.add(t)
+        unique.append(t)
+        if len(unique) >= _MAX_FORBIDDEN:
+            break
+    return unique
 
 
 def custom_forbidden(extra_terms: list[Term] | None) -> list[str]:
@@ -132,7 +177,9 @@ def build_messages(
     extra_feedback: str = "",
     extra_terms: list[Term] | None = None,
 ) -> list[dict[str, str]]:
-    forbidden = "\n".join(f"- {t}" for t in forbidden_terms(lang, custom_forbidden(extra_terms)))
+    forbidden = "\n".join(
+        f"- {t}" for t in forbidden_terms(lang, custom_forbidden(extra_terms), text)
+    )
     system = _SYSTEM_TMPL.format(
         lang_label="中文" if lang == "zh" else "英文",
         forbidden=forbidden,
@@ -231,7 +278,7 @@ async def rewrite_one(
     attempts = 1
     verdict: GateVerdict | None = None
     if use_gate:
-        verdict = evaluate_gate(text, rewritten, score_before, **gate_ctx)
+        verdict = await asyncio.to_thread(evaluate_gate, text, rewritten, score_before, **gate_ctx)
         if verdict.status == "fail":
             # 自动重试一次，注入失败原因（docs §6.3）
             attempts = 2
@@ -242,12 +289,19 @@ async def rewrite_one(
                 text, style, lang, model, extra_feedback=retry_hint, extra_terms=extra_terms
             )
             rewritten, usage = await provider.complete(req2)
-            verdict = evaluate_gate(text, rewritten, score_before, **gate_ctx)
+            verdict = await asyncio.to_thread(
+                evaluate_gate, text, rewritten, score_before, **gate_ctx
+            )
         gate = verdict.status
         reason = verdict.reason
 
-    after = verdict.after if verdict is not None else score_before
-    delta = verdict.delta if verdict is not None else 0
+    if verdict is not None:
+        after, delta = verdict.after, verdict.delta
+    else:
+        after_score = await asyncio.to_thread(
+            lambda s=rewritten: analyze(s, extra_terms=extra_terms, disabled=disabled).score
+        )
+        after, delta = after_score, after_score - score_before
     return RewriteOutcome(
         style=style.id,
         text=rewritten,
@@ -295,6 +349,14 @@ async def stream_rewrite(
         rewritten = "".join(parts)
 
         if not use_gate:
+            # 关闭质量闸门 ≠ 不重评分：gate 只控制「是否因闸门失败自动重试」，
+            # 分数仍需按当前词库真实计算——否则 score_after 直接等于 score_before、
+            # delta 恒为 0，前端「重新评分」也会算出另一个分，互相矛盾。
+            after_score = await asyncio.to_thread(
+                lambda text=rewritten: (
+                    analyze(text, extra_terms=extra_terms, disabled=disabled).score
+                )
+            )
             yield StreamEvent(
                 "version",
                 {
@@ -310,13 +372,13 @@ async def stream_rewrite(
                 {
                     "style": style.id,
                     "before": score_before,
-                    "after": score_before,
-                    "delta": 0,
+                    "after": after_score,
+                    "delta": after_score - score_before,
                 },
             )
             return
 
-        verdict = evaluate_gate(text, rewritten, score_before, **gate_ctx)
+        verdict = await asyncio.to_thread(evaluate_gate, text, rewritten, score_before, **gate_ctx)
         if verdict.status == "fail" and attempt == 1:
             attempts = 2
             yield StreamEvent(

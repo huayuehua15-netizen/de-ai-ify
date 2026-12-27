@@ -116,6 +116,7 @@ class Settings(BaseSettings):
     openai_api_key: str | None = None
     openai_base_url: str | None = None
     anthropic_api_key: str | None = None
+    anthropic_base_url: str | None = None
     ollama_base_url: str = "http://127.0.0.1:11434"
     default_provider: str = "openai"
     default_model: str = ""

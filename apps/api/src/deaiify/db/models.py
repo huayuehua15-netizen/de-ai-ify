@@ -18,6 +18,19 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def iso_utc(dt: datetime | None) -> str | None:
+    """序列化为带时区的 ISO 字符串（UTC 显式标 `+00:00`）。
+
+    SQLite 不保存 tzinfo，SQLAlchemy 读回的是 naive datetime（值本身是 UTC），
+    直接 `.isoformat()` 会输出无时区后缀的字符串，浏览器 `new Date()` 会把它
+    当本地时间解析，导致历史记录时间固定偏差 8 小时。
+    """
+    if dt is None:
+        return None
+    aware = dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+    return aware.isoformat()
+
+
 class Base(DeclarativeBase):
     pass
 

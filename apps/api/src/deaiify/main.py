@@ -116,7 +116,7 @@ def create_app() -> FastAPI:
         # 请求 ID：透传入站或生成，响应头回写（错误体同用）
         request.state.request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
         path = request.url.path
-        if path.startswith("/api/") and not path.endswith("/health"):
+        if path.startswith("/api/") and path != "/api/v1/health":
             # 1) 可选 API key 鉴权（DEAIIFY_API_KEY 未设置则不鉴权）
             if settings.api_key:
                 auth = request.headers.get("authorization", "")

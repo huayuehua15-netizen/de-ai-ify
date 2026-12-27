@@ -1,6 +1,6 @@
 """维度 3：连接词密度（connectives）。"""
 
-from deaiify.engine.detectors.base import Context, DetectorResult, clamp, finding
+from deaiify.engine.detectors.base import Context, DetectorResult, clamp, finding, saturating
 from deaiify.engine.lexicon import find_literal
 
 # 每句 0.10 次以下不计；每句 0.50 次判高（corpus 校准）
@@ -12,7 +12,8 @@ def detect(ctx: Context) -> DetectorResult:
     terms = ctx.lexicon.hit_terms("connectives")
     hits = find_literal(ctx.text, terms, casefold=ctx.lang == "en")
     ratio = len(hits) / max(ctx.n_sentences, 1)
-    score = clamp((ratio - _BASELINE) / (_SATURATION - _BASELINE) * 100)
+    density_score = clamp((ratio - _BASELINE) / (_SATURATION - _BASELINE) * 100)
+    score = clamp(min(saturating(len(hits), gain=1.05), density_score))
 
     findings = [
         finding(

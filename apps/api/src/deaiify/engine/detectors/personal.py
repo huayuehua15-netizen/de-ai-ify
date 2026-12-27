@@ -31,7 +31,7 @@ def detect(ctx: Context) -> DetectorResult:
         score=score,
         findings=[],
         explanation=(
-            f"人味信号 {signals:.0f}（人称 {pronouns}、口语 {colloq}、"
-            f"问句 {questions}、短句 {short}）"
+            f"人称 {pronouns}、口语 {colloq}、问句 {questions}、短句 {short}"
+            "（人味信号越少，这项分越高）"
         ),
     )

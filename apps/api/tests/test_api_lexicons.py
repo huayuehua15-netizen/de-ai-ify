@@ -232,3 +232,17 @@ def test_analyze_respects_disabled_builtin(db_client: TestClient) -> None:
     after = db_client.post("/api/v1/analyze", json={"text": text}).json()
     assert not any(f["matched"] == "综上所述" for f in after["findings"])
     assert after["score"] < base["score"]
+
+
+def test_regex_term_rejects_redos_pattern(db_client: TestClient) -> None:
+    """嵌套量词正则会造成灾难性回溯，写入时必须拒绝。"""
+    for pattern in ["(a+)+$", "((a|aa))+$", "(.*a)*b"]:
+        resp = db_client.post(
+            "/api/v1/lexicons",
+            json={
+                "name": "危险正则",
+                "terms": [{"term": pattern, "layer": "templates", "match_mode": "regex"}],
+            },
+        )
+        assert resp.status_code == 400, pattern
+        assert resp.json()["error"]["code"] == "invalid_term"

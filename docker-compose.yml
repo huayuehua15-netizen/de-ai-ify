@@ -7,7 +7,9 @@
 #      （api + web + db + redis 一条命令）
 #
 # 端口刻意避开常见冲突：PG 5433、Redis 6380（§2.3 D）。
-# api/web 默认只绑 127.0.0.1，需要对外时改 ports 并务必配置 DEAIIFY_API_KEY。
+# api/web 默认只绑 127.0.0.1。需要对外时：必须在反代层加真实用户认证并限制来源 IP，
+# 同时设 DEAIIFY_API_KEY 防直连 API 端口——单 key 会由 Web proxy 自动注入浏览器请求，
+# 不构成用户鉴权（见 SECURITY.md）。生产还应设 DEAIIFY_POSTGRES_PASSWORD 覆盖默认口令。
 
 name: deaiify
 
@@ -19,7 +21,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: deaiify
-      POSTGRES_PASSWORD: deaiify
+      POSTGRES_PASSWORD: ${DEAIIFY_POSTGRES_PASSWORD:-deaiify}
       POSTGRES_DB: deaiify
     ports:
       - "127.0.0.1:5433:5432"
@@ -65,7 +67,7 @@ services:
     environment:
       DEAIIFY_ENV: prod
       # 容器内走服务名；对外暴露的端口映射保持 127.0.0.1:8000
-      DEAIIFY_DATABASE_URL: postgresql+asyncpg://deaiify:deaiify@db:5432/deaiify
+      DEAIIFY_DATABASE_URL: postgresql+asyncpg://deaiify:${DEAIIFY_POSTGRES_PASSWORD:-deaiify}@db:5432/deaiify
       DEAIIFY_REDIS_URL: redis://redis:6379/0
       DEAIIFY_HOST: 0.0.0.0
       # —— 隐私（默认不保存原文）——

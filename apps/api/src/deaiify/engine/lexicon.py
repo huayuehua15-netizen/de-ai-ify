@@ -23,6 +23,105 @@ LAYERS = {
 }
 
 _SPLIT = re.compile(r"[,，、]")
+_MAX_REGEX_LEN = 200
+# 单条自定义正则在单次全文匹配上的墙钟超时（秒）。
+# Python 内置 `re` 回溯时不释放 GIL 且无超时：一个漏网的 ReDoS 会连同
+# asyncio.to_thread 所在的事件循环一起卡死。因此自定义正则改用 `regex`
+# 引擎执行并强制 timeout，超时该条跳过、不影响其他词条与事件循环。
+_USER_REGEX_TIMEOUT_S = 0.05
+
+
+class _CompiledUserPattern:
+    """带强制超时的自定义正则包装，接口对齐 `re.Pattern` 的 `finditer`。"""
+
+    __slots__ = ("_pattern",)
+
+    def __init__(self, raw_pattern: str) -> None:
+        import regex as _regex
+
+        self._pattern = _regex.compile(raw_pattern, _regex.IGNORECASE)
+
+    def finditer(self, text: str):
+        pos = 0
+        n = len(text)
+        while pos <= n:
+            try:
+                m = self._pattern.search(text, pos, timeout=_USER_REGEX_TIMEOUT_S)
+            except TimeoutError:
+                return
+            if m is None:
+                return
+            yield m
+            end = m.end()
+            pos = end + 1 if end == m.start() else end
+
+
+def compile_safe_regex(pattern: str) -> re.Pattern[str]:
+    """校验用户自定义正则语法与静态 ReDoS 特征。
+
+    注意：本函数只做**写入期**的语法与常见危险模式预检（返回标准 `re.Pattern`
+    供校验/测试判断合法性）；真正参与评分的热路径必须使用
+    ``compile_user_regex``（带运行时超时），因为静态分析无法穷尽所有回溯形态。
+    """
+    if len(pattern) > _MAX_REGEX_LEN:
+        raise ValueError(f"正则长度不能超过 {_MAX_REGEX_LEN} 字符")
+    # 用 Python 官方解析器解析 AST，替代手写字符栈（手写扫描会误杀 `(a|b)+`、
+    # `[\]]+` 等完全安全的写法，同时漏掉 `(a+){2,}` 这类花括号嵌套量词）。
+    from re import _parser
+
+    try:
+        tree = _parser.parse(pattern, re.IGNORECASE)
+    except re.error as exc:
+        raise ValueError(f"正则语法错误：{exc}") from exc
+
+    _MAX_REPEAT = _parser.MAX_REPEAT
+    _MIN_REPEAT = _parser.MIN_REPEAT
+    _BRANCH = _parser.BRANCH
+    _SUBPATTERN = _parser.SUBPATTERN
+    _ASSERT = _parser.ASSERT
+    _ASSERT_NOT = _parser.ASSERT_NOT
+    repeat_ops = (_MAX_REPEAT, _MIN_REPEAT)
+
+    def has_repeat_or_branch(seq) -> bool:
+        for op, arg in seq:
+            if op in repeat_ops:
+                return True
+            if op is _BRANCH:
+                return True
+            if op is _SUBPATTERN:
+                if has_repeat_or_branch(arg[-1]):
+                    return True
+        return False
+
+    def check(seq) -> None:
+        for op, arg in seq:
+            if op in repeat_ops:
+                min_rep, max_rep, sub = arg
+                # 无限重复内部含子重复或分支：`(a+)+`、`(a|ab)*`、`(a+){2,}`
+                unbounded = max_rep == _parser.MAXREPEAT
+                if unbounded and has_repeat_or_branch(sub):
+                    raise ValueError("正则含嵌套量词或重复选择分支，可能造成灾难性回溯")
+                # 有上限但内外乘积过大：`(a+){10,20}` 这类仍可能指数放大
+                if not unbounded and min_rep >= 2 and max_rep != 0:
+                    if max_rep >= 4 and has_repeat_or_branch(sub):
+                        raise ValueError("正则重复次数过大且内部含嵌套结构，可能造成回溯爆炸")
+                check(sub)
+            elif op is _SUBPATTERN:
+                check(arg[-1])
+            elif op is _BRANCH:
+                branches = arg[1]
+                for b in branches:
+                    check(b)
+            elif op in (_ASSERT, _ASSERT_NOT):
+                check(arg[1])
+
+    check(tree)
+    return re.compile(pattern, re.IGNORECASE)
+
+
+def compile_user_regex(pattern: str):
+    """编译带运行时超时的用户正则（评分热路径专用）。"""
+    return _CompiledUserPattern(pattern)
 
 
 @dataclass(frozen=True)
@@ -40,7 +139,7 @@ class Term:
     weight: float = 1.0
     match_mode: str = "contains"
     replacement: str | None = None
-    compiled: re.Pattern[str] | None = None
+    compiled: object | None = None  # re.Pattern 或带超时的 _CompiledUserPattern
 
 
 @dataclass(frozen=True)
@@ -139,22 +238,20 @@ def build_lexicon(
                 Term(entry, layer) for entry in _read_entries(layer, lang) if entry not in disabled
             ]
             ls.literal[layer] = terms
-    # 自定义词条并入其所属层（DB 词库服务 M4 接同一入口）
+    # 自定义词条并入其所属层（DB 词库服务 M4 接同一入口）。
+    # 注意：`templates` 层本身按正则执行；若用户在该层选了「精确/包含」而非「正则」，
+    # 词条语义是普通短语而非正则，必须进 literal 并在 template 检测器中一并消费，
+    # 否则用户在 UI 加了模板层词条却完全不生效（此前非 regex 模板词条被静默丢弃）。
     for term in extra_terms or []:
-        if term.match_mode == "regex" and LAYERS.get(term.layer, False):
-            # 正则层（templates）：与内置正则同路径
+        if term.match_mode == "regex":
             try:
-                ls.patterns.setdefault(term.layer, []).append(
-                    PatternTerm(term.text, re.compile(term.text, re.IGNORECASE), term.weight)
-                )
-            except re.error:
+                compiled = compile_user_regex(term.text)
+            except Exception:  # noqa: BLE001 - regex 编译错误统一跳过坏词条
                 continue
-        elif term.match_mode == "regex":
-            # 字面层的自定义正则：预编译挂到 Term 上，find_literal 统一执行
-            # （避免热路径现场编译，也让所有检测器自动支持）
-            try:
-                compiled = re.compile(term.text, re.IGNORECASE)
-            except re.error:
+            if term.layer == "templates":
+                ls.patterns.setdefault(term.layer, []).append(
+                    PatternTerm(term.text, compiled, term.weight)  # type: ignore[arg-type]
+                )
                 continue
             ls.literal.setdefault(term.layer, []).append(replace(term, compiled=compiled))
         else:

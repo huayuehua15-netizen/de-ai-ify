@@ -12,7 +12,7 @@ from sse_starlette.sse import EventSourceResponse
 from deaiify.api.errors import ApiError
 from deaiify.api.schemas import RewriteRequest, RewriteResponse, RewriteVersionOut
 from deaiify.config import get_settings
-from deaiify.db.session import get_session
+from deaiify.db.session import get_session, get_session_factory
 from deaiify.engine import analyze
 from deaiify.engine.lexicon import Term
 from deaiify.providers.base import ProviderError
@@ -39,7 +39,6 @@ class Prepared(NamedTuple):
 
 
 async def _record_history(
-    session: AsyncSession | None,
     req: RewriteRequest,
     *,
     lang: str,
@@ -48,20 +47,23 @@ async def _record_history(
     score_before: int,
     score_after: int,
 ) -> None:
-    """历史落库：失败不打断响应（never 模式只写哈希/分数，docs §8.2）。"""
-    if session is None:
-        return
+    """历史落库：用独立短会话，失败不打断响应（never 模式只写哈希/分数，docs §8.2）。
+
+    SSE 流可能持续数分钟；若复用请求级 session（或长持有依赖会话），会一直占着
+    数据库连接池。这里每次写历史临时开一个会话用完即关。
+    """
     try:
-        await history_svc.record(
-            session,
-            text=req.text,
-            lang=lang,
-            style=style,
-            model=model,
-            score_before=score_before,
-            score_after=score_after,
-            store_text=history_svc.should_store_text(req.store),
-        )
+        async with get_session_factory()() as session:
+            await history_svc.record(
+                session,
+                text=req.text,
+                lang=lang,
+                style=style,
+                model=model,
+                score_before=score_before,
+                score_after=score_after,
+                store_text=history_svc.should_store_text(req.store),
+            )
     except Exception:  # noqa: BLE001 - 历史是非关键路径
         pass
 
@@ -112,7 +114,7 @@ async def _prepare(req: RewriteRequest, session: AsyncSession | None = None) -> 
         settings=settings,
     )
     extra, disabled = await _lexicon_context(session, req.lexicon_ids)
-    before = analyze(req.text, extra_terms=extra, disabled=disabled)
+    before = await asyncio.to_thread(analyze, req.text, extra_terms=extra, disabled=disabled)
     return Prepared(
         styles=styles,
         before_score=before.score,
@@ -167,7 +169,6 @@ async def rewrite_endpoint(
     )
     for outcome in outcomes:
         await _record_history(
-            session,
             req,
             lang=ctx.lang,
             model=outcome.model,
@@ -186,11 +187,10 @@ def _sse(event: str, data: dict) -> dict[str, str]:
 
 
 @router.post("/rewrite/stream", summary="流式改写（SSE，docs §7.3 事件协议）")
-async def rewrite_stream_endpoint(
-    req: RewriteRequest,
-    session: AsyncSession | None = Depends(get_session),
-) -> EventSourceResponse:
-    ctx = await _prepare(req, session)
+async def rewrite_stream_endpoint(req: RewriteRequest) -> EventSourceResponse:
+    # 准备阶段用完即关会话：SSE 流可能持续数分钟，绝不能长持有连接池。
+    async with get_session_factory()() as session:
+        ctx = await _prepare(req, session)
 
     async def generator():
         started = time.perf_counter()
@@ -218,9 +218,8 @@ async def rewrite_stream_endpoint(
                     if ev.kind == "version":
                         finished += 1
                     elif ev.kind == "score":
-                        # 每风格拿到最终分后记历史（依赖会话在流结束才释放，安全）
+                        # 每风格拿到最终分后记历史（独立短会话，不占流期间连接池）
                         await _record_history(
-                            session,
                             req,
                             lang=ctx.lang,
                             model=ev.data.get("model") or ctx.model,

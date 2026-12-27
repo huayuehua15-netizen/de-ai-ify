@@ -2,7 +2,7 @@
 
 from collections.abc import AsyncIterator
 
-import httpx
+import httpx2
 from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI
 
 from deaiify.config import Settings
@@ -33,13 +33,19 @@ class OpenAIProvider(BaseProvider):
         return bool(self._settings.openai_api_key)
 
     def _wrap(self, exc: Exception) -> ProviderError:
-        if isinstance(exc, APITimeoutError | httpx.TimeoutException):
+        if isinstance(exc, APITimeoutError | httpx2.TimeoutException):
             return ProviderError("provider_timeout", "上游模型超时，请稍后重试")
         if isinstance(exc, APIStatusError):
             if exc.status_code == 429:
-                return ProviderError("rate_limited", "上游模型限流，请稍后重试")
-            return ProviderError("provider_error", f"上游模型返回 {exc.status_code}")
-        if isinstance(exc, APIConnectionError | httpx.HTTPError):
+                return ProviderError(
+                    "rate_limited", "上游模型限流，请稍后重试", upstream_status=exc.status_code
+                )
+            return ProviderError(
+                "provider_error",
+                f"上游模型返回 {exc.status_code}",
+                upstream_status=exc.status_code,
+            )
+        if isinstance(exc, APIConnectionError | httpx2.HTTPError):
             return ProviderError("provider_error", "无法连接上游模型端点")
         return ProviderError("provider_error", f"模型调用失败：{type(exc).__name__}")
 
@@ -54,6 +60,8 @@ class OpenAIProvider(BaseProvider):
             )
         except Exception as exc:  # noqa: BLE001 - 归一化为 ProviderError
             raise self._wrap(exc) from exc
+        if not resp.choices:
+            raise ProviderError("provider_error", "上游模型返回空结果")
         content = resp.choices[0].message.content or ""
         return content, self._usage_from(resp.usage)
 

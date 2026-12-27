@@ -4,6 +4,8 @@ M4：支持 lexicon_ids（自定义词库）与内置词条停用；DB 不可达
 为纯内置词库（评分永远可用，不因存储故障而 500）。
 """
 
+import asyncio
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,4 +46,7 @@ async def analyze_endpoint(
         )
     extra, disabled = await _lexicon_context(session, req.lexicon_ids)
     # 评分不落库：analyze 从不写 rewrite_history，findings 原文片段永不出网/落库
-    return analyze(req.text, lang=req.lang, extra_terms=extra, disabled=disabled)
+    # 纯 CPU 规则引擎放线程池，避免长文/自定义正则阻塞事件循环
+    return await asyncio.to_thread(
+        analyze, req.text, lang=req.lang, extra_terms=extra, disabled=disabled
+    )
