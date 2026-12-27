@@ -11,7 +11,7 @@
 | 项 | 值 |
 |---|---|
 | 分支 | `main`；收尾时与 `origin/main` 同步（`git rev-list --left-right --count origin/main...HEAD` 应为 0/0）。若看到本地领先，说明本文档/测试修正尚未 push，先 `git push` |
-| 最新提交 | 本文档提交前为 `d6c2db0`（本轮测试修正）；文档提交紧随其后，`git log -1` 才是权威 |
+| 最新提交 | 本轮代码/测试收尾为 `fb52781`（CI 夹具修复）；文档提交紧随其后，`git log -1` 才是权威 |
 | 工作树 | 本轮按「fix → feat → docs → docs → fix → test → docs」分开提交（见 §6 清单）；仅 `.box-agent/`、`.workbuddy/` 等工具目录未跟踪，不纳入提交 |
 | 应用版本 | `0.2.0`（`package.json` / `apps/api/pyproject.toml` 一致） |
 | 引擎版本 | `engine_version = 1.0.0`（`apps/api/src/deaiify/engine/version.py`，独立于应用版本） |
@@ -663,7 +663,7 @@ f921c44  feat(styles): 支持自定义改写风格（CRUD + 管理页 + CLI/批�
 
 新增的回归集中在 `apps/api/tests/test_review_fixes.py`（13 例）。其中自定义正则超时用例在全量负载下曾偶发失败：旧写法期待“超时后继续逐位置扫描并命中后面的 `aaaaab`”，但实现契约是“超时该条跳过”。`d6c2db0` 把 timeout 临时压到 `1e-9` 强制走超时分支，断言 fail-closed、普通词条仍命中、HTTP 不阻塞，测试不再依赖负载和引擎优化。
 
-**CI `api-int` 红灯（2026-12-27）**：`openai_env` / `ollama_env` 原来直接 `yield TestClient(create_app())`，没有进入 lifespan；TestClient 未进入上下文时每个请求各起一个 portal/event loop，而 asyncpg 连接池绑定在第一个 loop 上。第二次请求查词库就报 `'NoneType' object has no attribute 'send'`，被 `_lexicon_context` 的降级 `except` 吞掉，表现为 `score_after` 与不带词库时相同（SQLite 下不明显，PG 标准栈必红）。改为 `with TestClient(...)` 后，lifespan 与 `dispose_engine()` 在同一个 loop 上执行；PG 标准栈 238/238，SQLite 237/1。
+**CI `api-int` 红灯（2026-12-27）**：`openai_env` / `ollama_env` 原来直接 `yield TestClient(create_app())`，没有进入 lifespan；TestClient 未进入上下文时每个请求各起一个 portal/event loop，而 asyncpg 连接池绑定在第一个 loop 上。第二次请求查词库就报 `'NoneType' object has no attribute 'send'`，被 `_lexicon_context` 的降级 `except` 吞掉，表现为 `score_after` 与不带词库时相同（SQLite 下不明显，PG 标准栈必红）。改为 `with TestClient(...)` 后，lifespan 与 `dispose_engine()` 在同一个 loop 上执行；PG 标准栈 238/238，SQLite 237/1。修复提交 `fb52781`，GitHub run `52117767591` 的 7 个 check 全绿。
 
 ### 7.3 评分校准（回应“识别是不是太严格”）
 
@@ -793,6 +793,7 @@ f921c44  feat(styles): 支持自定义改写风格（CRUD + 管理页 + CLI/批�
 本轮提交（已 push，`origin/main` 与 HEAD 同步）：
 
 ```
+fb52781  fix(test): 让 rewrite 夹具复用 TestClient lifespan，修复 PG CI 红灯
 d6c2db0  test(api): 固定自定义正则超时用例，验证 fail-closed
 6723d26  fix(install,security): 补齐安装一致性说明与安全加固
 e281696  docs(readme): 重做中英双语项目介绍页与宣传图
