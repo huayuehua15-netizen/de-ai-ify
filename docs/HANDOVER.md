@@ -35,6 +35,8 @@
 
 唯一 skip：`apps/api/tests/test_health.py:102`，需要标准栈 PG + Redis（CI 的 `api-int` job 或本机 compose 才会跑）。
 
+> 标准栈（PG + Redis）用隔离容器复跑：**238 passed**（2026-12-27，`api-int` 修复后）。本地 SQLite 仍是 237 passed / 1 skipped。
+
 **用例分布**（junit XML 实测，2026-12-27）：
 
 ```
@@ -661,6 +663,8 @@ f921c44  feat(styles): 支持自定义改写风格（CRUD + 管理页 + CLI/批�
 
 新增的回归集中在 `apps/api/tests/test_review_fixes.py`（13 例）。其中自定义正则超时用例在全量负载下曾偶发失败：旧写法期待“超时后继续逐位置扫描并命中后面的 `aaaaab`”，但实现契约是“超时该条跳过”。`d6c2db0` 把 timeout 临时压到 `1e-9` 强制走超时分支，断言 fail-closed、普通词条仍命中、HTTP 不阻塞，测试不再依赖负载和引擎优化。
 
+**CI `api-int` 红灯（2026-12-27）**：`openai_env` / `ollama_env` 原来直接 `yield TestClient(create_app())`，没有进入 lifespan；TestClient 未进入上下文时每个请求各起一个 portal/event loop，而 asyncpg 连接池绑定在第一个 loop 上。第二次请求查词库就报 `'NoneType' object has no attribute 'send'`，被 `_lexicon_context` 的降级 `except` 吞掉，表现为 `score_after` 与不带词库时相同（SQLite 下不明显，PG 标准栈必红）。改为 `with TestClient(...)` 后，lifespan 与 `dispose_engine()` 在同一个 loop 上执行；PG 标准栈 238/238，SQLite 237/1。
+
 ### 7.3 评分校准（回应“识别是不是太严格”）
 
 **结论：不是简单调低阈值，而是把“证据量”与“文本长度”分开。**
@@ -775,6 +779,7 @@ f921c44  feat(styles): 支持自定义改写风格（CRUD + 管理页 + CLI/批�
 | 构建 | `pnpm --filter web build` | 成功，9 个静态页 |
 | e2e 列表 | `node node_modules/@playwright/test/cli.js test --list` | 46 tests in 11 files |
 | e2e 全量 | 生产 build + 隔离 API 8100 + 假上游 9100 | **46/46**（2026-12-27；`6723d26` 后未再重跑） |
+| api-int 标准栈 | 隔离 PG 55432 + Redis 56379 | **238 passed**（2026-12-27 修复后复跑） |
 | 编码 | `python .github/scripts/check_encoding.py` | 全部合法 UTF-8 |
 | Compose | `docker compose --profile full config --quiet` | 通过 |
 | lite API | `health` / 无 key 401 / 带 key 200 | 通过（8050，临时库已删） |

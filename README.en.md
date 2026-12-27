@@ -290,7 +290,7 @@ Please report vulnerabilities through [SECURITY.md](SECURITY.md), not a public i
 | Item | Status |
 |---|---|
 | Engine | 8 dimensions, 909 bilingual terms, 7 registers; 10k-char analysis target < 100 ms (about 30 ms measured) |
-| Backend | `237 passed, 1 skipped` (pytest: API, engine, corpus, privacy, batch, CLI, config, weights, security regressions) |
+| Backend | `237 passed, 1 skipped` locally on SQLite; 238 passed on the CI standard stack (pytest: API, engine, corpus, privacy, batch, CLI, config, weights, security regressions) |
 | Frontend | 96 Vitest unit tests + 46 Playwright e2e tests (scoring, rewrite, diff, privacy, batch export and limits, retries, history paging, draft restore/copy, custom styles, provider toggles, lexicon browsing) |
 | CI | 5 jobs: encoding, ruff + pytest, PostgreSQL + Redis integration, frontend lint/build/unit/e2e, uv drift probe |
 | Corpus gate | AI mean ≥ 65, human mean ≤ 35; thresholds are not adjusted to make tests pass |

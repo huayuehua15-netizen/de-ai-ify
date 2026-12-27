@@ -41,7 +41,8 @@ def ollama_env(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("DEAIIFY_REWRITE_TIMEOUT_S", "8")
     get_settings.cache_clear()
     registry._INSTANCES.clear()
-    yield TestClient(create_app())
+    with TestClient(create_app()) as client:
+        yield client
     monkeypatch.delenv("DEAIIFY_REWRITE_TIMEOUT_S", raising=False)
     get_settings.cache_clear()
     registry._INSTANCES.clear()

@@ -116,7 +116,12 @@ def openai_env(monkeypatch: pytest.MonkeyPatch):
         registry.install_instance(provider)
         return upstream
 
-    yield TestClient(create_app()), install
+    # 必须用上下文管理器：TestClient 不进入 lifespan 时，每个请求会各起一个
+    # portal/event loop，而 asyncpg 连接池绑定在第一个 loop 上；第二个请求
+    # 再查词库就会 `'NoneType' object has no attribute 'send'`，被
+    # `_lexicon_context` 吞掉后退化成空词库（SQLite 下不明显，CI 的 PG 会红）。
+    with TestClient(create_app()) as client:
+        yield client, install
 
     monkeypatch.delenv("DEAIIFY_OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("DEAIIFY_REWRITE_TIMEOUT_S", raising=False)

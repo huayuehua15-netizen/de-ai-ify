@@ -26,6 +26,10 @@
 - **自定义正则超时用例改为确定性验证**：旧用例在全量负载下期待“超时后继续匹配后面的合法串”，
   与实现契约“超时该条整条跳过”冲突，偶发失败；现把 timeout 临时压到 `1e-9` 强制走超时分支，
   断言 fail-closed、同词库普通词条仍命中、HTTP 不阻塞（`test_review_fixes.py`）
+- **CI `api-int` 标准栈红灯**：`openai_env` / `ollama_env` 直接 `yield TestClient(...)` 没进 lifespan，
+  每个请求各起一个 event loop，而 asyncpg 连接池绑在第一个 loop 上；第二次查词库报
+  `'NoneType' object has no attribute 'send'`，被降级逻辑吞掉，表现为带不带自定义词库分数一样。
+  改为 `with TestClient(...)`，PG 标准栈 238 passed，SQLite 237 passed / 1 skipped
 
 ### 新增（2026-12-14）
 
