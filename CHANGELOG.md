@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### 文档（2026-12-27）
+
+- **README 中英双语重做**：新增 30 秒体验、适用/不适用场景、评分维度与权重表、
+  真实模型改写对比、FAQ、Roadmap 与克制的 Star 引导；工作台 / Diff / 架构图
+  全部换成当前生产界面（架构图同步 909 条词库）。英文 README 与中文结构对齐。
+
 ### 新增（2026-12-14）
 
 - **内置词库可只读浏览**：`GET /api/v1/lexicons/builtin` 除 `total` / `disabled` 外新增 `groups`
