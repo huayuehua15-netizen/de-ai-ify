@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 from deaiify.api.errors import ApiError
 from deaiify.cli import app as cli_app
 from deaiify.config import Settings, get_settings
+from deaiify.engine import lexicon as lexicon_mod
 from deaiify.engine.lexicon import Term, compile_safe_regex, compile_user_regex
 from deaiify.main import create_app
 from deaiify.providers import registry
@@ -34,22 +35,27 @@ def test_safe_regex_static_precheck_boundary() -> None:
             compile_safe_regex(pat)
 
 
-def test_user_regex_runtime_timeout_keeps_event_loop_alive(db_client: TestClient) -> None:
-    """静态预检合法放行的平级回溯正则 `a*`×12+`b`：
+def test_user_regex_runtime_timeout_keeps_event_loop_alive(
+    db_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """静态预检放行的平级量词正则在运行时超时后整条跳过，不阻塞事件循环。
 
-    - 12 个并列 `a*` 没有嵌套量词，AST 静态规则放行，但标准库 `re` 实测卡死 >30s；
-    - Python `re` 回溯全程持有 GIL，放在 `asyncio.to_thread` 也会卡死整个进程；
-    - `regex` 引擎带 timeout 并释放 GIL，必须在 ~50ms 内放弃并继续处理其他词条。
+    - `a*`×12+`b` 没有嵌套量词，AST 静态规则放行，但标准库 `re` 的回溯
+      不释放 GIL，放在 `asyncio.to_thread` 里也会卡住整个进程；
+    - 热路径改用带 timeout 的 `regex`；测试把 timeout 临时压到 1e-9
+      强制触发超时分支，验证该词条 fail-closed，而不是继续逐位置扫描；
+    - 同一词库里的普通词条仍照常命中，HTTP 请求整体快速返回。
     """
     pat = "a*" * 12 + "b"
     compile_safe_regex(pat)  # 无嵌套量词，确认它能穿过静态预检
 
+    monkeypatch.setattr(lexicon_mod, "_USER_REGEX_TIMEOUT_S", 1e-9)
     wrapped = compile_user_regex(pat)
     t0 = time.perf_counter()
     hits = list(wrapped.finditer("a" * 30 + "。示例：aaaaab。"))
-    assert time.perf_counter() - t0 < 2.0
-    # 灾难起点超时放弃后，后续位置的合法匹配仍能被找到
-    assert any(m.group() == "aaaaab" for m in hits)
+    assert time.perf_counter() - t0 < 1.0
+    # 超时后整条跳过：不继续逐位置扫描，避免长文本把 50ms 超时放大 N 倍
+    assert hits == []
 
     # 2) 走真实 HTTP analyze 路径（内部跑 asyncio.to_thread）：请求整体秒回且其他词条仍命中
     created = db_client.post(
@@ -72,7 +78,8 @@ def test_user_regex_runtime_timeout_keeps_event_loop_alive(db_client: TestClient
     assert resp.status_code == 200, resp.text
     assert elapsed < 5.0, f"请求耗时 {elapsed:.2f}s，疑似回溯阻塞"
     assert any(f["matched"] == "卡死验证词" for f in resp.json()["findings"])
-    assert any(f["matched"] == "aaaaab" for f in resp.json()["findings"])
+    # 超时的正则词条不应产出命中；同请求的普通词条不受影响
+    assert not any(f["matched"] == "aaaaab" for f in resp.json()["findings"])
 
 
 def test_templates_layer_non_regex_term_takes_effect(db_client: TestClient) -> None:
