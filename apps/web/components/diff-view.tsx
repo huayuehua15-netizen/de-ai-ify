@@ -68,6 +68,7 @@ export function DiffView({ original, rewritten, scoreBefore, scoreAfter }: DiffV
               key={m}
               type="button"
               onClick={() => setMode(m)}
+              aria-pressed={mode === m}
               className={`px-2.5 py-1 text-[11px] transition-colors ${
                 mode === m
                   ? "bg-ink text-paper-raised"

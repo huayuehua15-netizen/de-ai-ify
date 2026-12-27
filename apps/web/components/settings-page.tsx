@@ -23,6 +23,7 @@ import {
   updateProviderConfig,
 } from "@/lib/api";
 import type { ConnectivityResult, ProviderConfig, ProviderPreset } from "@/lib/types";
+import { SubpageNav } from "@/components/subpage-nav";
 
 type View = { mode: "list" } | { mode: "add" } | { mode: "edit"; cfg: ProviderConfig };
 
@@ -60,6 +61,13 @@ export function SettingsPage() {
   }, [reload]);
 
   const handleDelete = async (cfg: ProviderConfig) => {
+    if (
+      !window.confirm(
+        `确定删除供应商「${cfg.name}」？已保存的 API Key 会一并删除，此操作不可撤销。`,
+      )
+    ) {
+      return;
+    }
     setBusy(true);
     try {
       await deleteProviderConfig(cfg.id);
@@ -105,7 +113,7 @@ export function SettingsPage() {
         <div>
           <p className="label-caps">Providers</p>
           <h1 className="display mt-1 text-[24px]">模型设置</h1>
-          <p className="mt-1 max-w-[56ch] text-[12px] leading-relaxed text-ink-soft">
+          <p className="mt-1 max-w-[68ch] text-[12px] leading-relaxed text-ink-soft">
             管理模型供应商，配置后可在改写时选择使用。密钥加密存储，不回显明文。
           </p>
         </div>
@@ -127,6 +135,8 @@ export function SettingsPage() {
           </button>
         </div>
       </header>
+
+      <SubpageNav current="settings" />
 
       {error && <div className="alert alert-rose">{error}</div>}
 
@@ -216,7 +226,8 @@ export function SettingsPage() {
         />
       ) : (
         <EditProviderPanel
-          cfg={view.cfg}
+          // 取列表里的最新对象：在编辑态点过「设为默认 / 停用」后，view.cfg 还是旧快照
+          cfg={configs.find((c) => c.id === view.cfg.id) ?? view.cfg}
           busy={busy}
           onCancel={() => setView({ mode: "list" })}
           onSaved={async () => {
@@ -362,7 +373,7 @@ function AddProviderPanel({
                 <span className="display truncate text-[13px]">{p.name}</span>
                 <span className="text-[11px] leading-snug text-ink-faint">{p.note}</span>
                 {p.models.length > 0 && (
-                  <span className="mt-1 truncate font-mono text-[10px] text-ink-faint/80">
+                  <span className="mt-1 truncate font-mono text-[10px] text-ink-faint">
                     {p.models.slice(0, 2).join(" · ")}
                   </span>
                 )}
@@ -452,9 +463,18 @@ function ProviderForm({
     setResult(null);
     try {
       const key = apiKey.trim() || null;
+      // 编辑态必须测「当前表单」而非已存配置，否则改了端点/密钥后测试成功会误导
+      const draft =
+        isEdit && existing
+          ? {
+              ...(kind !== existing.kind ? { kind } : {}),
+              ...(baseUrl !== (existing.base_url ?? "") ? { base_url: baseUrl } : {}),
+              ...(key ? { api_key: key } : {}),
+            }
+          : null;
       const res =
         isEdit && existing
-          ? await testProviderConfig(existing.id)
+          ? await testProviderConfig(existing.id, draft && Object.keys(draft).length ? draft : undefined)
           : await testProviderDraft({ kind, base_url: baseUrl, api_key: key });
       setResult(res);
       if (res.ok && res.models.length > 0 && !model) setModel(res.models[0]);

@@ -74,6 +74,19 @@ describe("parseSse", () => {
     expect(msgs[0].data).toBe("last");
   });
 
+  it("流在半个多字节字符处截断时不抛错，替换字符后照常产出", async () => {
+    const bytes = new TextEncoder().encode("event: t\ndata: x中");
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, bytes.length - 1)); // 丢掉「中」的最后一个字节
+        controller.close();
+      },
+    });
+    const msgs = await collect(stream);
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0].data).toBe("x\uFFFD");
+  });
+
   it("空数据帧被丢弃", async () => {
     const msgs = await collect(streamOf("event: empty\n\n"));
     expect(msgs).toHaveLength(0);

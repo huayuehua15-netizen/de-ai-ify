@@ -96,8 +96,12 @@ export function VersionTabs({
                 <button
                   type="button"
                   onClick={() => onRescore(v)}
-                  disabled={busy}
-                  title="对这段正文重新跑一次本地 8 维评分，刷新 Δ（不会重新请求模型）"
+                  disabled={rescoring !== null}
+                  title={
+                    rescoring !== null && !busy
+                      ? "另一个版本正在重新评分，完成后再试"
+                      : "对这段正文重新跑一次本地 8 维评分，刷新 Δ（不会重新请求模型）"
+                  }
                   className="border border-rule-strong px-2 py-1 text-[11px] text-ink-soft transition-colors hover:border-ink hover:bg-paper-sunk hover:text-ink disabled:cursor-not-allowed disabled:opacity-55"
                 >
                   {busy ? "评分中…" : "重新评分"}

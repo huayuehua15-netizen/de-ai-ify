@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import Link from "next/link";
+import { SubpageNav } from "@/components/subpage-nav";
 
 import { createStyle, deleteStyle, fetchStyles, updateStyle } from "@/lib/api";
 import {
@@ -132,6 +133,8 @@ export function StylesPage() {
           ← 回到编辑器
         </Link>
       </header>
+
+      <SubpageNav current="styles" />
 
       {error && <div className="alert alert-rose">{error}</div>}
       {notice && <div className="alert alert-moss">{notice}</div>}

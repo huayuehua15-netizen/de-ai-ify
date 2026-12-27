@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import Link from "next/link";
+import { SubpageNav } from "@/components/subpage-nav";
 
 import {
   addLexiconTerms,
@@ -120,6 +121,8 @@ export function LexiconPage() {
         </Link>
       </header>
 
+      <SubpageNav current="lexicon" />
+
       {error && <div className="alert alert-rose">{error}</div>}
 
       {loading ? (
@@ -169,8 +172,10 @@ export function LexiconPage() {
                   try {
                     const res = await setBuiltinDisabled(terms, disabled);
                     setBuiltin({ ...builtin, disabled: res.disabled });
+                    return true;
                   } catch (err) {
                     setError(err instanceof Error ? err.message : String(err));
+                    return false;
                   } finally {
                     setBusy(false);
                   }
@@ -233,6 +238,7 @@ function CreateLexiconForm({
       <input
         value={name}
         onChange={(e) => setName(e.target.value)}
+        aria-label="词库名称"
         placeholder="词库名称，如「公司黑话」"
         className="field py-1 text-[12px]"
         autoFocus
@@ -240,6 +246,7 @@ function CreateLexiconForm({
       <select
         value={lang}
         onChange={(e) => setLang(e.target.value)}
+        aria-label="词库语言"
         className="field py-1 text-[12px]"
       >
         <option value="zh">中文</option>
@@ -275,7 +282,8 @@ function BuiltinPanel({
 }: {
   info: BuiltinInfo;
   busy: boolean;
-  onChange: (terms: string[], disabled: boolean) => Promise<void>;
+  /** 返回是否成功：失败时调用方不要清空输入，免得用户重打一遍 */
+  onChange: (terms: string[], disabled: boolean) => Promise<boolean>;
 }) {
   const [input, setInput] = useState("");
   const [browsing, setBrowsing] = useState(false);
@@ -444,14 +452,15 @@ function BuiltinPanel({
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder="输入要停用的词"
+          aria-label="输入要停用的词"
           className="field py-1 text-[11.5px]"
         />
         <button
           type="button"
           disabled={!input.trim() || busy}
           onClick={async () => {
-            await onChange([input.trim()], true);
-            setInput("");
+            const ok = await onChange([input.trim()], true);
+            if (ok) setInput("");
           }}
           className="btn btn-line shrink-0 py-1"
         >
@@ -608,6 +617,7 @@ function LexiconDetail({
             <select
               value={importFormat}
               onChange={(e) => setImportFormat(e.target.value as "csv" | "json")}
+              aria-label="导入文件格式"
               className="field w-auto py-1 text-[11.5px]"
             >
               <option value="csv">CSV</option>
@@ -616,6 +626,7 @@ function LexiconDetail({
             <input
               ref={fileRef}
               type="file"
+              aria-label="选择要导入的词库文件"
               accept={importFormat === "csv" ? ".csv,text/csv" : ".json,application/json"}
               onChange={async (e) => {
                 const f = e.target.files?.[0];

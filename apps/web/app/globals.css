@@ -14,7 +14,9 @@
   --paper-sunk: #f2ebdd;
   --ink: #1c1917;
   --ink-soft: #57534e;
-  --ink-faint: #8b8378;
+  /* 调深到 #6e675c：在 paper / paper-raised / paper-sunk 上对比度分别约 5.18 / 5.50 / 4.71:1，
+     全部满足 WCAG AA 4.5:1（原 #8b8378 仅 3.47:1，叠加透明度更低至 2.3:1）。 */
+  --ink-faint: #6e675c;
   --rule: #e3dac8;
   --rule-strong: #cfc3aa;
 
@@ -41,7 +43,8 @@
     --paper-sunk: #0d0b0a;
     --ink: #ece4d6;
     --ink-soft: #b3a897;
-    --ink-faint: #7d7364;
+    /* 深色底同步提亮到 #968b7b，三档纸面底上对比度均 ≥ 5.2:1 */
+    --ink-faint: #968b7b;
     --rule: #2c2722;
     --rule-strong: #443c33;
 
@@ -104,6 +107,13 @@ html {
 
 body {
   background-color: var(--paper);
+  /* 顶部一丝纸面受光：只做极淡的径向渐变，避免大面积纯色显得「空模板」 */
+  background-image: radial-gradient(
+    1100px 420px at 50% -180px,
+    color-mix(in srgb, var(--paper-raised) 90%, transparent),
+    transparent 70%
+  );
+  background-repeat: no-repeat;
   color: var(--ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -134,6 +144,14 @@ body {
 }
 *::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* 横向导航等不该出现滚动条的位置：保留滑动，隐藏滚动条 */
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
 }
 
 /* ==========================================================================
@@ -360,6 +378,14 @@ body {
     background-color: var(--vermilion);
     border-color: var(--vermilion);
     color: #fffaf5;
+  }
+
+  /* 深色模式下 vermilion 是浅朱红（#e37655），前景必须换成深墨色（6.1:1），
+     不能用 #fffaf5（原对比度仅 2.90:1）。 */
+  @media (prefers-color-scheme: dark) {
+    .chip[data-tone="alt"][aria-pressed="true"] {
+      color: #1c120d;
+    }
   }
 
   .chip[aria-disabled="true"] {

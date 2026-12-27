@@ -31,6 +31,8 @@ import { buildBundle, bundleFileName, exportableItems, safeFileName } from "@/li
 import { makeDraft, splitDrafts, type DraftItem } from "@/lib/batch-split";
 import { copyText, downloadText } from "@/lib/clipboard";
 import { oversizedIndexes, oversizeWarning } from "@/lib/draft-limits";
+import { SubpageNav } from "@/components/subpage-nav";
+import { gateLabel } from "@/lib/labels";
 import { latencyHint } from "@/lib/model-hint";
 import { MAX_LEXICONS, atCapBlocking, toggleCapped } from "@/lib/selection";
 import type { BatchItemOut, BatchJobOut, Lexicon, ProviderConfig, StyleOut } from "@/lib/types";
@@ -157,6 +159,8 @@ export function BatchPage() {
       } catch (err) {
         if (cancelled || (err instanceof DOMException && err.name === "AbortError")) return;
         setError(err instanceof ApiError ? err.message : String(err));
+        // 单次瞬断（429 / 代理重启）不该让轮询永久停摆；退避后续订
+        timer = setTimeout(() => void tick(), POLL_MS * 2);
       }
     };
 
@@ -176,14 +180,18 @@ export function BatchPage() {
   const handleFiles = useCallback(async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const picked = Array.from(files).slice(0, 50);
-    const loaded = await Promise.all(
-      picked.map(async (f) => {
-        const text = await f.text();
-        return makeDraft(f.name, text);
-      }),
-    );
-    setDrafts((prev) => [...prev, ...loaded].slice(0, 50));
-    setRaw("");
+    try {
+      const loaded = await Promise.all(
+        picked.map(async (f) => {
+          const text = await f.text();
+          return makeDraft(f.name, text);
+        }),
+      );
+      setDrafts((prev) => [...prev, ...loaded].slice(0, 50));
+      setRaw("");
+    } catch (err) {
+      setError(`读取文件失败：${err instanceof Error ? err.message : String(err)}`);
+    }
   }, []);
 
   const removeDraft = useCallback((key: string) => {
@@ -239,6 +247,9 @@ export function BatchPage() {
   const reset = useCallback(() => {
     pollAbort.current?.abort();
     setJob(null);
+    setError(null);
+    setNotice(null);
+    setExpanded(new Set());
     const url = new URL(window.location.href);
     url.searchParams.delete("job");
     window.history.replaceState(null, "", url.toString());
@@ -267,6 +278,8 @@ export function BatchPage() {
           )}
         </div>
       </header>
+
+      <SubpageNav current="batch" />
 
       {error && <div className="alert alert-rose">{error}</div>}
 
@@ -669,8 +682,25 @@ function JobPanel({
                     >
                       {STATUS_LABEL[it.status]}
                     </span>
-                    {it.gate && it.gate !== "off" && (
-                      <span className="ml-1 text-[10px] text-ink-faint">闸门 {it.gate}</span>
+                    {gateLabel(it.gate) && (
+                      <span
+                        title={
+                          it.gate === "pass"
+                            ? "质量闸门：分数下降且事实锚点、字数比均达标"
+                            : it.gate === "weak"
+                              ? "质量闸门：分数下降幅度偏小（不足 10 分）"
+                              : "质量闸门：分数未下降，或事实锚点/字数比未达标"
+                        }
+                        className={`ml-1 text-[10px] whitespace-nowrap ${
+                          it.gate === "pass"
+                            ? "text-moss"
+                            : it.gate === "weak"
+                              ? "text-amber"
+                              : "text-rose"
+                        }`}
+                      >
+                        闸门·{gateLabel(it.gate)}
+                      </span>
                     )}
                   </td>
                   <td className="num whitespace-nowrap text-[11.5px]">
@@ -679,14 +709,26 @@ function JobPanel({
                         <span className="text-ink-faint">{it.score_before}</span>
                         <span className="mx-1 text-ink-faint">→</span>
                         <span
-                          className={it.score_after < it.score_before ? "text-moss" : "text-rose"}
+                          className={
+                            it.score_after < it.score_before
+                              ? "text-moss"
+                              : it.score_after > it.score_before
+                                ? "text-rose"
+                                : "text-ink-soft"
+                          }
                         >
                           {it.score_after}
                         </span>
-                        <span className="ml-1 text-[10.5px] text-ink-faint">（{it.delta}）</span>
+                        <span
+                          className={`ml-1 text-[10.5px] ${
+                            (it.delta ?? 0) < 0 ? "text-moss" : it.delta === 0 ? "text-ink-faint" : "text-rose"
+                          }`}
+                        >
+                          （{it.delta !== null && it.delta > 0 ? `+${it.delta}` : it.delta}）
+                        </span>
                       </>
                     ) : (
-                      <span className="text-ink-faint/60">—</span>
+                      <span className="text-ink-faint">—</span>
                     )}
                   </td>
                   <td>
@@ -704,11 +746,12 @@ function JobPanel({
                           <button
                             type="button"
                             onClick={() => onToggle(it.index)}
+                            aria-expanded={open}
                             className="border-b border-dotted border-ink-faint/60 hover:border-ink hover:text-ink"
                           >
                             {open ? "收起" : "展开全文"}
                           </button>
-                          <span className="text-ink-faint/40">·</span>
+                          <span className="text-ink-faint">·</span>
                           <button
                             type="button"
                             onClick={() => void handleCopyOne(it)}
@@ -716,7 +759,7 @@ function JobPanel({
                           >
                             复制
                           </button>
-                          <span className="text-ink-faint/40">·</span>
+                          <span className="text-ink-faint">·</span>
                           <button
                             type="button"
                             onClick={() => handleDownloadOne(it)}
@@ -731,7 +774,7 @@ function JobPanel({
                         服务重启后正文不保留（隐私设计）
                       </span>
                     ) : it.status === "failed" ? null : (
-                      <span className="text-[11px] text-ink-faint/60">等待中…</span>
+                      <span className="text-[11px] text-ink-faint">等待中…</span>
                     )}
                   </td>
                 </tr>

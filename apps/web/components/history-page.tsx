@@ -13,8 +13,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import Link from "next/link";
 
-import { clearHistory, deleteHistoryItem, fetchHealth, fetchHistory } from "@/lib/api";
-import type { HistoryItem } from "@/lib/types";
+import {
+  clearHistory,
+  deleteHistoryItem,
+  fetchHealth,
+  fetchHistory,
+  fetchStyles,
+} from "@/lib/api";
+import { styleDisplayLabel } from "@/lib/labels";
+import { SubpageNav } from "@/components/subpage-nav";
+import type { HistoryItem, StyleOut } from "@/lib/types";
 
 /** 每页条数。后端单次上限 200，取 50 是「一屏半」的量：够看，又不至于首屏很慢。 */
 const PAGE_SIZE = 50;
@@ -29,13 +37,13 @@ function fmtTime(iso: string | null): string {
 
 /** 分数变化：降 = 好（moss），涨 = 差（朱红/rose）。delta 用全角括号包住。 */
 function Delta({ before, after, delta }: { before: number; after: number; delta: number }) {
-  const better = after < before;
+  const tone = after < before ? "text-moss" : after > before ? "text-rose" : "text-ink-soft";
   return (
     <span className="num inline-flex items-baseline gap-1 text-[12.5px] whitespace-nowrap">
       <span className="text-ink-faint">{before}</span>
       <span className="text-ink-faint">→</span>
-      <span className={better ? "text-moss" : "text-rose"}>{after}</span>
-      <span className={`text-[10.5px] ${better ? "text-moss/70" : "text-rose/70"}`}>
+      <span className={tone}>{after}</span>
+      <span className={`text-[10.5px] ${delta === 0 ? "text-ink-faint" : tone}`}>
         （{delta > 0 ? `+${delta}` : delta}）
       </span>
     </span>
@@ -69,6 +77,8 @@ export function HistoryPage() {
    * 让用户以为系统坏了。拿不到就置 null，两种情况都不硬判。
    */
   const [storeMode, setStoreMode] = useState<string | null>(null);
+  /** 风格目录：把历史里的 `natural` / 32 位 hex 自定义 id 映射回中文风格名 */
+  const [styles, setStyles] = useState<StyleOut[]>([]);
 
   const reload = useCallback(async () => {
     try {
@@ -93,6 +103,11 @@ export function HistoryPage() {
 
   useEffect(() => {
     const h = setTimeout(() => void reload(), 0);
+    fetchStyles()
+      .then(setStyles)
+      .catch(() => {
+        // 风格目录失败不阻塞历史列表，label 工具会回落到内置中文名
+      });
     return () => clearTimeout(h);
   }, [reload]);
 
@@ -185,6 +200,8 @@ export function HistoryPage() {
         </div>
       </header>
 
+      <SubpageNav current="history" />
+
       {error && <div className="alert alert-rose">{error}</div>}
 
       {cleared !== null && <div className="alert alert-moss">已删除 {cleared} 条历史记录。</div>}
@@ -245,11 +262,14 @@ export function HistoryPage() {
                     {fmtTime(it.created_at)}
                   </td>
                   <td>
-                    <span className="border border-rule-strong px-1.5 py-px text-[11px] text-ink-soft">
-                      {it.style}
+                    <span
+                      title={`风格 ID：${it.style}`}
+                      className="inline-block max-w-[150px] truncate border border-rule-strong px-1.5 py-px align-middle text-[11px] text-ink-soft"
+                    >
+                      {styleDisplayLabel(it.style, styles)}
                     </span>
                   </td>
-                  <td className="truncate font-mono text-[11px] text-ink-faint">{it.model}</td>
+                  <td className="truncate font-mono text-[11px] text-ink-faint">{it.model || "—"}</td>
                   <td>
                     <Delta before={it.score_before} after={it.score_after} delta={it.delta} />
                   </td>
@@ -260,7 +280,7 @@ export function HistoryPage() {
                         {it.stored_text}
                       </span>
                     ) : (
-                      <span className="text-ink-faint/70">未保存</span>
+                      <span className="text-ink-faint">未保存</span>
                     )}
                   </td>
                   <td className="text-right">
@@ -303,7 +323,7 @@ export function HistoryPage() {
         ) : (
           <>共 {items.length} 条记录。</>
         )}{" "}
-        文本哈希用于去重统计，无法还原原文。
+        未保存原文的记录只保留文本哈希用于去重统计，无法还原原文。
       </p>
     </div>
   );

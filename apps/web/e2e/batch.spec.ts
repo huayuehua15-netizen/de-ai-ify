@@ -17,9 +17,15 @@ import { ensureFakeProvider } from "./helpers";
  *   4. 正文只在进程内存——这条由 `privacy.spec.ts` 从 DB 侧验证，此处不重复。
  */
 
-/** 两段纯净文本：cliche 维度为 0，改写后分数必降，便于断言方向而不是绝对值。 */
-const SEGMENT_A = "这条路走通了，明年接着冲。";
-const SEGMENT_B = "仓库那批货周三到，先别急着下单。";
+/**
+ * 两段典型 AI 味文本：套话/连接词密度高、字数比接近假上游输出长度。
+ * 注意：不要换成极短句（如「这条路走通了」），假上游改写后字数比超 1.6 闸门直接 fail，
+ * 分数反而从 18 涨到 28。
+ */
+const SEGMENT_A =
+  "总而言之，综上所述，我们必须进一步统一思想，切实提高认识，扎实推进各项工作，为实现高质量发展贡献力量。";
+const SEGMENT_B =
+  "在当今社会，人工智能技术正在快速发展。首先，它提升了效率；其次，它降低了成本。综上所述，它具有重要意义。";
 const RAW = `${SEGMENT_A}\n\n---\n\n${SEGMENT_B}`;
 
 test.describe("批量改写全链路", () => {
@@ -49,9 +55,8 @@ test.describe("批量改写全链路", () => {
       const cell = rows.nth(i);
       await expect(cell).toContainText("完成");
       await expect(cell).toContainText("→");
-      // Δ 用全角括号（中文界面排版）；这里只钉住「带符号的括号」这件事，
-      // 不锁死是全角还是半角——那是 UI 排版选择，不是契约。
-      await expect(cell).toContainText(/[（(]\d+[）)]/);
+      // 真正断言分数下降：括号内必须是负数 Δ（此前正则 [（(]\d+[）)] 在 18→28 涨分时也照样放行）
+      await expect(cell).toContainText(/[（(]-\d+[）)]/);
     }
 
     // 正文是真的回来了，不是「服务重启后正文不保留」那行占位

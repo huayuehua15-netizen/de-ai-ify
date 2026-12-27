@@ -169,8 +169,14 @@ export function setDefaultProvider(id: string): Promise<ProviderConfig> {
   return request<ProviderConfig>(`/api/v1/providers/${id}/default`, { method: "POST" });
 }
 
-export function testProviderConfig(id: string): Promise<ConnectivityResult> {
-  return request<ConnectivityResult>(`/api/v1/providers/${id}/test`, { method: "POST" });
+export function testProviderConfig(
+  id: string,
+  draft?: { kind?: string; base_url?: string | null; api_key?: string | null },
+): Promise<ConnectivityResult> {
+  return request<ConnectivityResult>(`/api/v1/providers/${id}/test`, {
+    method: "POST",
+    body: draft ? JSON.stringify(draft) : undefined,
+  });
 }
 
 export function testProviderDraft(body: {

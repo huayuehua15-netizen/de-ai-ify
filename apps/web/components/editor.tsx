@@ -23,7 +23,7 @@ import type { Finding, Severity } from "@/lib/types";
  * 行高给到 1.85，中文才不挤。
  */
 const TYPO =
-  "box-border whitespace-pre-wrap break-words px-5 py-4 font-serif text-[15.5px] leading-[1.85] tracking-[0.01em]";
+  "box-border whitespace-pre-wrap break-words py-4 pl-10 pr-5 font-serif text-[15.5px] leading-[1.85] tracking-[0.01em]";
 
 /** 高亮底色与选中描边：颜色在 globals.css，这里只挂类名 */
 const SEV_CLASS: Record<Severity, string> = {
@@ -145,6 +145,11 @@ export function Editor({
     <div className="group sheet relative flex h-full flex-col overflow-hidden transition-colors focus-within:border-vermilion">
       {/* 纸稿顶部的装订线：一条虚线，强调「这是草稿」 */}
       <div className="rule-dashed mx-4 mt-0 shrink-0" />
+      {/* 朱红页边线：稿纸的订口线，把编辑区和左侧页边分开（textarea 与 overlay 同步左缩进） */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-y-0 left-[22px] w-px bg-vermilion/20"
+      />
 
       <div className="relative min-h-0 flex-1">
         {/* 镜像层：只画高亮底色，文字透明由下层 textarea 盖住 */}
@@ -179,7 +184,8 @@ export function Editor({
           onChange={(e) => onChange(e.target.value)}
           onScroll={handleScroll}
           onSelect={handleSelect}
-          placeholder="把 AI 草稿粘贴到这里……评分即时呈现，改写需先配置模型。"
+          aria-label="待评分原文"
+          placeholder="把 AI 草稿粘贴到这里，边写边看 AI 味评分……"
           spellCheck={false}
           className={`absolute inset-0 h-full w-full resize-none border-0 bg-transparent text-ink outline-none placeholder:text-ink-faint ${TYPO}`}
         />

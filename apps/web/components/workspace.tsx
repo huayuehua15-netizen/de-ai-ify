@@ -10,6 +10,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import Link from "next/link";
+
 import { CharLimit } from "@/components/char-limit";
 import { Editor } from "@/components/editor";
 import { DiffView } from "@/components/diff-view";
@@ -125,6 +127,8 @@ export function Workspace() {
   /** 复制结果的轻提示（既不是错误也不是采纳状态，单独一条，几秒后自散） */
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 草稿恢复定时器是否已跑过（卸载补写前的安全闸，见下方草稿 effect） */
+  const draftHydrated = useRef(false);
 
   /* —— 目录加载：风格与模型分成两个独立请求 ——
      /models 含上游可达性探测（可能秒级），不能让它拖死秒回的 /styles，
@@ -223,9 +227,13 @@ export function Workspace() {
   useEffect(() => {
     const timer = setTimeout(() => {
       const draft = loadDraft();
-      if (!draft) return;
-      setText(draft.text);
-      setRestored({ at: draft.savedAt });
+      if (draft) {
+        setText(draft.text);
+        setRestored({ at: draft.savedAt });
+      }
+      // 恢复是否命中都要标记「已过首帧」：卸载补写只在 hydration 完成后才可信，
+      // 否则 React 开发模式 StrictMode 的首次清理会用空串把草稿删掉
+      draftHydrated.current = true;
     }, 0);
     return () => clearTimeout(timer);
   }, []);
@@ -239,11 +247,39 @@ export function Workspace() {
     return () => clearTimeout(timer);
   }, [text]);
 
+  /* —— 离开页面时补写最后一次节流窗口内的草稿 ——
+     节流定时器在组件卸载时会被清掉：打完字 800ms 内点顶栏跳页/刷新/关标签，
+     最后几个字就没了。这里在卸载与 pagehide 时同步补写一次。
+     用 ref 镜像最新正文，保证拿到的是离开那一刻的值而不是闭包里的旧值。 */
+  const draftTextRef = useRef("");
+  useEffect(() => {
+    draftTextRef.current = text;
+  }, [text]);
+  useEffect(() => {
+    const flush = () => {
+      if (draftHydrated.current) saveDraft(draftTextRef.current);
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
+
   const enabledConfigs = providerConfigs.filter((c) => c.enabled);
   const anyModelAvailable = enabledConfigs.length > 0;
   const activeConfig = enabledConfigs.find((c) => c.id === selectedConfigId) ?? null;
   /** 本地 Ollama 跑 CPU 要 30–120 秒（docs §3.2），顶栏如实标出来，别让人以为卡死 */
   const modelHint = latencyHint(activeConfig?.kind);
+
+  /** 清空文本时同步复位评分状态（由 onChange 触发，非 effect）。 */
+  const resetAnalysis = useCallback(() => {
+    analyzeAbort.current?.abort();
+    setAnalysis(null);
+    setAnalyzedText(null);
+    setAnalyzeError(null);
+    setAnalyzing(false);
+  }, []);
 
   /* —— 防抖评分（docs §10.2）——
      effect 只负责调度定时器；清理/请求/写状态全部在回调里做，
@@ -252,6 +288,7 @@ export function Workspace() {
     if (!text.trim()) return;
     const timer = setTimeout(() => {
       if (text.length > maxChars) {
+        resetAnalysis();
         setAnalyzeError(`文本超过 ${maxChars.toLocaleString()} 字上限，请拆分后分段评分`);
         return;
       }
@@ -279,16 +316,7 @@ export function Workspace() {
         });
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [text, maxChars, selectedLexicons]);
-
-  /** 清空文本时同步复位评分状态（由 onChange 触发，非 effect）。 */
-  const resetAnalysis = useCallback(() => {
-    analyzeAbort.current?.abort();
-    setAnalysis(null);
-    setAnalyzedText(null);
-    setAnalyzeError(null);
-    setAnalyzing(false);
-  }, []);
+  }, [text, maxChars, selectedLexicons, resetAnalysis]);
 
   /* —— findings 联动 —— */
   const handleFindingClick = useCallback((f: Finding) => {
@@ -298,6 +326,7 @@ export function Workspace() {
   /* —— 改写流（docs §7.3）—— */
   const canRewrite =
     text.trim().length > 0 &&
+    text.length <= maxChars &&
     selectedStyles.length > 0 &&
     anyModelAvailable &&
     !streaming;
@@ -572,15 +601,16 @@ export function Workspace() {
   };
 
   return (
-    <div className="flex flex-col">
-      {/* 顶栏：左=风格/词库多选 / 右=隐私·导航·模型·主操作 */}
-      <div className="sticky top-0 z-20 border-b border-rule bg-paper/92 backdrop-blur-sm">
-        {/* 顶栏三块：风格 | 词库 | 操作组。前两块可压缩，操作组不许压。 */}
-        <div className="mx-auto flex w-full max-w-[1400px] flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2">
-          {/* 风格组：芯片可换行，但不能把整条顶栏撑爆 */}
-          <div className="flex min-w-0 items-center gap-2">
+    <div className="flex flex-1 flex-col">
+      {/* 顶栏分两排：上排=本次改写要用的设置与主操作，下排=站点导航。
+          原来五组东西挤在一行（风格 / 词库 / 隐私 / 导航 / 模型 / 按钮），
+          桌面像控制面板、手机要占掉半个首屏；拆开后层级清楚，导航也不再跟主操作抢位置。 */}
+      <div className="sticky top-0 z-20 border-b border-rule bg-paper/92 backdrop-blur-md">
+        <div className="mx-auto flex w-full max-w-[1400px] min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 pb-2 pt-2.5 sm:px-5 lg:flex-nowrap lg:gap-x-4">
+          {/* 风格组：桌面占剩余宽度，芯片多了自动换行；手机端最多占满整排 */}
+          <div className="flex min-w-0 max-w-full items-center gap-2 md:flex-1">
             <span className="label-caps shrink-0">风格</span>
-            <div className="flex flex-wrap gap-1">
+            <div className="flex min-w-0 flex-wrap gap-1">
               {styles.length === 0 && (
                 <span className="text-[11px] text-ink-faint">
                   {stylesError ? "风格列表加载失败" : "加载中…"}
@@ -612,9 +642,9 @@ export function Workspace() {
 
           {/* 词库组：只在用户建过词库时出现（内置停用清单是全局开关，不在这选） */}
           {lexicons.length > 0 && (
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <span className="label-caps shrink-0">词库</span>
-              <div className="flex flex-wrap gap-1">
+              <div className="flex min-w-0 flex-wrap gap-1">
                 {lexicons.map((lex) => {
                   const on = selectedLexicons.includes(lex.id);
                   const blocked = atCapBlocking(selectedLexicons, lex.id, MAX_LEXICONS);
@@ -641,10 +671,8 @@ export function Workspace() {
             </div>
           )}
 
-          {/* 右侧操作组：整体 nowrap。
-              宁可整组换到第二行，也不要被内部 wrap 撕开——那样主按钮会孤零零
-              掉到中间（曾经发生过）。*/}
-          <div className="ml-auto flex shrink-0 flex-nowrap items-center gap-x-2">
+          {/* 右侧操作组：桌面端 nowrap 右对齐；窄屏占满整行，下拉自适应宽度、按钮不换行。 */}
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 md:ml-auto md:w-auto md:flex-nowrap md:gap-y-0">
             {storeMode === "optin" ? (
               <label
                 title="后端已开启 optin；勾选后本次改写的原文会写入历史，并按 DEAIIFY_HISTORY_TTL_DAYS 过期"
@@ -670,46 +698,34 @@ export function Workspace() {
               </span>
             )}
 
-            {/* 导航：方角标签，hover 时下划线转实线。
-                nowrap 下每项必须 shrink-0 + whitespace-nowrap，否则两字标签
-                会被逐字竖排（"批/量"）。*/}
-            <nav className="flex shrink-0 items-center gap-0.5">
-              {NAV.map((item) => (
-                <a
-                  key={item.href}
-                  href={item.href}
-                  className="shrink-0 whitespace-nowrap border-b border-transparent px-1.5 py-1 text-[12px] text-ink-soft transition-colors hover:border-vermilion hover:text-ink"
-                >
-                  {item.label}
-                </a>
-              ))}
-            </nav>
-
-            <select
-              value={selectedConfigId ?? ""}
-              onChange={(e) => {
-                const id = e.target.value;
-                setSelectedConfigId(id || null);
-                const cfg = enabledConfigs.find((c) => c.id === id);
-                setSelectedModel(cfg?.default_model ?? "");
-              }}
-              title={modelHint ?? undefined}
-              className="field w-[150px] shrink-0 py-1 text-[11.5px]"
-            >
-              <option value="">模型：默认供应商</option>
-              {/* 只列启用项：停用的供应商后端一律按 404 拒，放进下拉就是给用户挖坑 */}
-              {enabledConfigs.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                  {c.is_default ? "（默认）" : ""}
-                </option>
-              ))}
-              {enabledConfigs.length === 0 && (
-                <option value="" disabled>
-                  未配置供应商 → 去「模型设置」
-                </option>
-              )}
-            </select>
+            <label className="min-w-0 flex-1 md:flex-initial">
+              <span className="sr-only">选择模型供应商</span>
+              <select
+                value={selectedConfigId ?? ""}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSelectedConfigId(id || null);
+                  const cfg = enabledConfigs.find((c) => c.id === id);
+                  setSelectedModel(cfg?.default_model ?? "");
+                }}
+                title={modelHint ?? undefined}
+                className="field w-full min-w-0 max-w-full py-1 text-[11.5px] md:w-[168px]"
+              >
+                <option value="">模型：默认供应商</option>
+                {/* 只列启用项：停用的供应商后端一律按 404 拒，放进下拉就是给用户挖坑 */}
+                {enabledConfigs.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {c.is_default ? "（默认）" : ""}
+                  </option>
+                ))}
+                {enabledConfigs.length === 0 && (
+                  <option value="" disabled>
+                    未配置供应商 → 去「模型设置」
+                  </option>
+                )}
+              </select>
+            </label>
 
             {modelHint && (
               <span
@@ -730,19 +746,45 @@ export function Workspace() {
             </button>
           </div>
         </div>
+
+        {/* 第二排：导航。窄屏下横向滑动保持一行，不再折成两行吃掉首屏 */}
+        <div className="border-t border-rule/70">
+          <div
+            className="scrollbar-none mx-auto flex w-full max-w-[1400px] items-center gap-2 overflow-x-auto px-4 sm:px-5"
+            role="presentation"
+          >
+            <nav aria-label="页面导航" className="flex items-center gap-0.5 md:gap-1">
+              <span
+                aria-current="page"
+                className="shrink-0 whitespace-nowrap border-b-2 border-vermilion px-1.5 py-[5px] text-[12px] font-medium text-ink"
+              >
+                编辑器
+              </span>
+              {NAV.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="shrink-0 whitespace-nowrap border-b-2 border-transparent px-1.5 py-[5px] text-[12px] text-ink-soft transition-colors hover:border-vermilion hover:text-ink"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </nav>
+          </div>
+        </div>
       </div>
 
       {/* 未配置模型引导（评分不受影响） */}
       {!anyModelAvailable && (
         <div className="border-b border-rule bg-amber-wash">
-          <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-center gap-x-3 gap-y-1.5 px-5 py-2 text-[12px] text-amber">
+          <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-center gap-x-3 gap-y-1.5 px-4 py-2 text-[12px] text-amber sm:px-5">
             <span>
               还没配置模型供应商——<strong className="font-semibold">评分照常可用（纯本地）</strong>
               ，改写需要先配一个。
             </span>
-            <a href="/settings" className="btn border border-amber bg-amber text-paper-raised">
+            <Link href="/settings" className="btn border border-amber bg-amber text-paper-raised">
               去配置 →
-            </a>
+            </Link>
             {modelsError && <span className="opacity-70">（加载失败：{modelsError}）</span>}
           </div>
         </div>
@@ -774,8 +816,10 @@ export function Workspace() {
       )}
 
       {/* 主区：编辑器 + 评分面板 */}
-      <main className="mx-auto grid w-full max-w-[1400px] flex-1 grid-cols-1 gap-5 px-5 py-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="flex h-[calc(100dvh-17rem)] min-h-[420px] flex-col gap-2">
+      <main className="mx-auto grid w-full max-w-[1400px] flex-1 grid-cols-1 gap-5 px-4 py-4 sm:px-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-6">
+        {/* 桌面端按视口定高；矮屏（≤768px 高）下若出现多版本 + Diff，编辑器会被压到两三行，
+            所以给左列一个 520px 保底高度，超出时让整页滚动，而不是继续挤压编辑区 */}
+        <div className="flex min-h-[340px] flex-col gap-2 sm:min-h-[420px] lg:h-[calc(100dvh-18.5rem)] lg:min-h-[520px]">
           <div className="flex items-baseline justify-between">
             <h2 className="flex items-baseline gap-2">
               <span className="display text-[15px]">原文</span>
@@ -868,7 +912,7 @@ export function Workspace() {
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 {activeVersion?.gateReason && (
                   <p className="text-[11px] leading-relaxed text-ink-faint">
-                    闸门：{activeVersion.gateReason}
+                    质量闸门：{activeVersion.gateReason}
                     {activeVersion.attempts > 1 && "（已自动重试 1 次）"}
                   </p>
                 )}
@@ -905,7 +949,8 @@ export function Workspace() {
           )}
         </div>
 
-        <aside className="lg:sticky lg:top-[56px] lg:self-start">
+        {/* 右侧评分单：桌面端与左侧编辑器等高，内容超出时面板内部滚动，整页不被越拉越长 */}
+        <aside className="lg:sticky lg:top-[96px] lg:max-h-[calc(100dvh-18.5rem)] lg:self-start lg:overflow-y-auto lg:pr-1">
           <div className="sheet px-4 py-4">
             <ScorePanel
               result={analysis}

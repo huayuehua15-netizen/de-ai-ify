@@ -149,4 +149,23 @@ test.describe("工作台工具：复制 / 重新评分 / 草稿", () => {
     // 闸门徽章还在（重新评分不改写改写当时的事实）
     await expect(page.getByText(/通过|弱通过|未通过|未校验/).first()).toBeVisible();
   });
+
+  test("节流窗口内跳页：最后几个字不丢，回来还能恢复", async ({ page }) => {
+    await page.goto("/");
+    const text = `${AI_TEXT}（打完立刻离开，不等 800ms 节流）`;
+    await page.locator("textarea").fill(text);
+
+    // 不等草稿落盘：立刻点顶部导航离开编辑器（组件卸载会清掉节流定时器）
+    await page.getByRole("link", { name: "历史", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "改写历史" })).toBeVisible();
+
+    // 离开那一刻应已同步补写，而不是只留下 800ms 前的旧内容
+    const raw = await page.evaluate(() => localStorage.getItem("deaiify:draft:v1"));
+    expect(raw).toContain("打完立刻离开");
+
+    // 回到编辑器：正文整段恢复，提示照常出现
+    await page.getByRole("link", { name: "编辑器", exact: true }).click();
+    await expect(page.locator("textarea")).toHaveValue(text);
+    await expect(page.getByText(/已恢复上次未完成的草稿/)).toBeVisible();
+  });
 });

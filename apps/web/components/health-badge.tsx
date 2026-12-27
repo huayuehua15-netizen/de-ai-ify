@@ -14,6 +14,8 @@
 
 import { useEffect, useState } from "react";
 
+import Link from "next/link";
+
 import type { HealthData } from "@/lib/types";
 
 type State =
@@ -94,9 +96,9 @@ export function HealthBadge() {
     >
       <span className={`${DOT} bg-sky`} />
       API 已连接
-      <a href="/settings" className="underline decoration-dotted underline-offset-2 hover:text-ink">
+      <Link href="/settings" className="underline decoration-dotted underline-offset-2 hover:text-ink">
         配置模型
-      </a>
+      </Link>
     </span>
   );
 }

@@ -37,7 +37,9 @@ export async function* parseSse(
         if (msg) yield msg;
       }
     }
-    // 流结束时的残留（服务端未以空行收尾的兜底）
+    // 冲刷解码器末尾不完整的多字节序列，再处理流结束时的残留
+    // （服务端未以空行收尾的兜底）
+    buffer += decoder.decode();
     const msg = decodeFrame(buffer);
     if (msg) yield msg;
   } finally {
@@ -92,7 +94,17 @@ export async function openRewriteStream(
     error.code = code;
     throw error;
   }
+  let completed = false;
   for await (const msg of parseSse(res.body)) {
+    if (msg.event === "done") completed = true;
     onEvent(msg);
+  }
+  if (!completed) {
+    // 服务端正常结束总会发 done；没收到即连接中断或进程崩溃，别让半截文本静默显示
+    const error = new Error("连接中断，改写流未正常结束，结果可能不完整") as Error & {
+      code?: string;
+    };
+    error.code = "stream_interrupted";
+    throw error;
   }
 }
