@@ -708,7 +708,7 @@ f921c44  feat(styles): 支持自定义改写风格（CRUD + 管理页 + CLI/批�
 - **交互修复**：SSE 尾帧、草稿卸载、批量重试、历史 Δ、词库编辑等边角问题一并修；批量页补了节流窗口内跳页的 e2e。
 - **e2e**：从 45 扩到 **46**（`workspace-tools` 6 例，新增“节流窗口内跳页，最后几个字不丢”）。
 
-视觉证据在 `docs/assets/workspace.png`、`rewrite-diff.png`、`architecture.png`；架构图已同步 909 条词库。截图是当前生产构建，不是设计稿。
+视觉证据在 `docs/assets/workspace.png`、`rewrite-diff.png`、`architecture.png`，以及新增的 `history.png`、`batch.png`、`lexicon.png`、`styles.png`、`settings.png`、`mobile-workspace.png`；架构图已同步 909 条词库。截图是当前生产构建，不是设计稿。
 
 ### 7.6 真实模型全链路
 
@@ -724,8 +724,8 @@ f921c44  feat(styles): 支持自定义改写风格（CRUD + 管理页 + CLI/批�
 ### 7.7 仓库门面与 README（`e281696`）
 
 - 中英双语 README 重做：30 秒体验、适用/不适用、八维权重表、真实改写对比、架构图、API/CLI 实测输出、隐私与安全、工程化、设计取舍、已知限制、FAQ、Roadmap、克制的 Star 引导。
-- 工作台 / Diff / 架构图换成当前生产界面；英文 README 与中文结构对齐。
-- GitHub 仓库 description 与 13 个 topics 已更新；社交预览图 `docs/assets/social-preview.png` 仍是旧版，GitHub 的 social preview 只能在网页端 Settings 上传（REST 不支持），见 §7.12。
+- 工作台 / Diff / 架构图，以及历史 / 批量 / 词库 / 风格 / 设置 / 移动端六张界面截图全部换成当前生产界面；英文 README 与中文结构对齐。
+- GitHub 仓库 description 已扩写为完整功能概述，13 个 topics 已更新；社交预览图 `docs/assets/social-preview.png` 仍是旧版，GitHub 的 social preview 只能在网页端 Settings 上传（REST 不支持），见 §7.12。
 
 ### 7.8 安装一致性与差异（`6723d26`）
 

@@ -15,11 +15,11 @@
 [![self-hosted](https://img.shields.io/badge/self--hosted-yes-2f6f4e)](#快速开始)
 [![telemetry](https://img.shields.io/badge/telemetry-none-2f6f4e)](#隐私与安全)
 
-[30 秒体验](#30-秒体验) · [效果示例](#效果示例) · [评分怎么算](#评分怎么算) · [架构](#架构) · [API 与 CLI](#api-与-cli) · [FAQ](#faq) · [English](README.en.md)
+[30 秒体验](#30-秒体验) · [效果示例](#效果示例) · [评分怎么算](#评分怎么算) · [架构](#架构) · [界面](#界面) · [API 与 CLI](#api-与-cli) · [FAQ](#faq) · [English](README.en.md)
 
-<img src="docs/assets/workspace.png" alt="de-ai-ify 工作台：80 分的示例文本，八维评分、命中位置与修改建议" width="100%" />
+<img src="docs/assets/workspace.png" alt="de-ai-ify 工作台：68 分的示例文本，八维评分、命中位置与修改建议" width="100%" />
 
-<sub>工作台：八维评分、命中位置与修改建议。示例文本 80 分，评分完全在本地完成。</sub>
+<sub>工作台：八维评分、命中位置与修改建议。示例文本 68 分，评分完全在本地完成。</sub>
 
 </div>
 
@@ -168,6 +168,34 @@ CLI ───────────┘                    │
 - Diff：双栏 / 内联切换，改写前后逐词对比。
 
 所有页面共享同一套“红笔校对·纸稿”视觉语言：宋体、方角、朱红印章、纸色底。不是套模板的 SaaS 控制台。
+
+### 界面一览
+
+**改写历史** — 默认只存分数、字数与哈希，不存原文；支持分页、单条删除和一键清空。
+
+<img src="docs/assets/history.png" alt="改写历史页：6 条记录，显示风格、模型、原文/改写分、Δ 分与字数，默认不存原文" width="100%" />
+
+**批量改写** — 最多 50 段，逐条显示分数变化与闸门结论，可导出 `.txt`，失败条目单独重试。
+
+<img src="docs/assets/batch.png" alt="批量改写页：4 个条目全部完成，显示原文分、改写分、Δ 分与质量闸门结论" width="100%" />
+
+**词库管理** — 自定义词库参与评分；内置 909 条可浏览、停用、导入导出，停用对全站生效。
+
+<img src="docs/assets/lexicon.png" alt="词库管理页：自定义词库「财报黑话」的词条列表，右侧内置词库可浏览与停用" width="100%" />
+
+**风格管理** — 5 种内置风格 + 自定义 prompt；保存后直接出现在工作台顶部，与内置风格一起并行改写。
+
+<img src="docs/assets/styles.png" alt="风格管理页：内置风格只读列表，以及自定义风格「公众号口播」的 prompt 表单" width="100%" />
+
+**模型设置** — OpenAI 兼容 / Anthropic / Ollama；密钥 Fernet 加密，界面只显示掩码，默认供应商可切换。
+
+<img src="docs/assets/settings.png" alt="模型设置页：两个供应商，一个默认、一个已停用，API key 只显示掩码" width="100%" />
+
+**移动端** — 工作台在窄屏下纵向堆叠，编辑器、评分单和命中卡片保持完整可读。
+
+<img src="docs/assets/mobile-workspace.png" alt="移动端工作台：390px 宽度下编辑器、评分单与命中卡片纵向排列" width="100%" />
+
+<sub>以上截图使用本地假上游的演示数据，界面由真实生产构建渲染；真实模型样例见上文。</sub>
 
 ## 快速开始
 

@@ -15,11 +15,11 @@ Score → explain → rewrite → score again. Not another “does this feel lik
 [![self-hosted](https://img.shields.io/badge/self--hosted-yes-2f6f4e)](#quick-start)
 [![telemetry](https://img.shields.io/badge/telemetry-none-2f6f4e)](#privacy-and-security)
 
-[Quick start](#30-second-demo) · [Example](#example) · [How scoring works](#how-scoring-works) · [Architecture](#architecture) · [API & CLI](#api-and-cli) · [FAQ](#faq) · [中文](README.md)
+[Quick start](#30-second-demo) · [Example](#example) · [How scoring works](#how-scoring-works) · [Architecture](#architecture) · [Screens](#screens) · [API & CLI](#api-and-cli) · [FAQ](#faq) · [中文](README.md)
 
-<img src="docs/assets/workspace.png" alt="de-ai-ify workspace: an 80-point sample with eight dimensions, highlighted spans and suggestions" width="100%" />
+<img src="docs/assets/workspace.png" alt="de-ai-ify workspace: a 68-point sample with eight dimensions, highlighted spans and suggestions" width="100%" />
 
-<sub>The workspace: eight-dimension score, highlighted spans and rewrite suggestions. Sample text scores 80; scoring is fully local.</sub>
+<sub>The workspace: eight-dimension score, highlighted spans and rewrite suggestions. Sample text scores 68; scoring is fully local.</sub>
 
 </div>
 
@@ -157,6 +157,36 @@ CLI ───────────┘                    │
 ```
 
 Stack: Next.js 16 / React 19 / TypeScript / Tailwind CSS 4; FastAPI / SQLAlchemy 2 / Python 3.13; PostgreSQL 15 + Redis 7 (standard) or SQLite (lite); Docker Compose, GitHub Actions and GHCR.
+
+## Screens
+
+All pages share one visual language: red-pen proofing, squared corners, vermilion seals and paper-toned surfaces — not a stock SaaS dashboard.
+
+**Rewrite history** — stores scores, lengths and hashes by default, never the source text; supports paging, single-row delete and clear-all.
+
+<img src="docs/assets/history.png" alt="History page: six records with style, model, before/after scores, delta and text length; no source text stored by default" width="100%" />
+
+**Batch rewrite** — up to 50 items, per-item score deltas and quality-gate verdicts, `.txt` export and retry for failed items only.
+
+<img src="docs/assets/batch.png" alt="Batch page: four completed items with before/after scores, deltas and quality-gate results" width="100%" />
+
+**Lexicons** — custom lexicons feed scoring; 909 built-in terms are browsable, disable-able, importable and exportable.
+
+<img src="docs/assets/lexicon.png" alt="Lexicon page: terms in the custom Finance jargon lexicon, with the built-in browser on the right" width="100%" />
+
+**Styles** — five built-in styles plus custom prompt styles; a saved style appears in the workspace and rewrites in parallel.
+
+<img src="docs/assets/styles.png" alt="Styles page: read-only built-in styles and the custom prompt form for a public-account voice" width="100%" />
+
+**Model settings** — OpenAI-compatible, Anthropic and Ollama; keys are Fernet-encrypted and only masked values are shown.
+
+<img src="docs/assets/settings.png" alt="Model settings: two providers, one default and one disabled; API keys are shown as masks only" width="100%" />
+
+**Mobile** — the workspace stacks vertically at 390px while keeping the editor, score sheet and findings readable.
+
+<img src="docs/assets/mobile-workspace.png" alt="Mobile workspace: editor, score sheet and findings stacked at 390px width" width="100%" />
+
+<sub>These screenshots use demo data from a local fake upstream; the UI is rendered by the real production build. See the real-model example above.</sub>
 
 ## Quick start
 
